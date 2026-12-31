@@ -10,10 +10,10 @@ test_that("Cholesterol baseline numerical invariance holds to machine precision"
                 p = 0.5, family = "zvg", covariance = "pdCompSymm")
   expect_equal(
     unname(coef(fit)),
-    c(1.5154945954142285, -0.060456197386351204, 0.018489950663026243),
+    c(1.5189861304612791, -0.056058660260304635, 0.018300101775935225),
     tolerance = 1e-12
   )
-  expect_equal(as.numeric(logLik(fit)), -196.54897917244139, tolerance = 1e-12)
+  expect_equal(as.numeric(logLik(fit)), -196.44381923120974, tolerance = 1e-12)
   expect_false(fit$converged)
   expect_equal(fit$n.iter, 350L)
   expect_equal(fit$max.iter, 350L)

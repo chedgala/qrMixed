@@ -92,14 +92,21 @@
 
 .safe_inv_info <- function(Ie) {
   Ie <- 0.5 * (Ie + t(Ie))
-  inv <- tryCatch(solve(Ie), error = function(e) NULL)
-  if (!is.null(inv) && all(is.finite(inv))) {
-    return(0.5 * (inv + t(inv)))
+  # Invert on the unit-diagonal scale: the parameters can have very different
+  # curvatures (e.g. a nearly singular Psi), which must not affect the others.
+  d <- sqrt(diag(Ie))
+  d[!is.finite(d) | d <= 0] <- 1.0
+  dd <- outer(d, d)
+  R <- Ie / dd
+  if (!all(is.finite(R))) return(matrix(NA_real_, nrow(Ie), ncol(Ie)))
+  inv <- tryCatch(solve(R), error = function(e) NULL)
+  if (is.null(inv) || !all(is.finite(inv))) {
+    eg <- eigen(R, symmetric = TRUE)
+    tol <- max(eg$values) * 1e-10
+    inv_vals <- ifelse(eg$values > tol, 1.0 / eg$values, 0.0)
+    inv <- eg$vectors %*% (inv_vals * t(eg$vectors))
   }
-  eg <- eigen(Ie, symmetric = TRUE)
-  tol <- max(eg$values) * 1e-10
-  inv_vals <- ifelse(eg$values > tol, 1.0 / eg$values, 0.0)
-  inv <- eg$vectors %*% (inv_vals * t(eg$vectors))
+  inv <- inv / dd
   0.5 * (inv + t(inv))
 }
 

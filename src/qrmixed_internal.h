@@ -92,6 +92,11 @@ int    qr_solve_spd(const double *A, const double *b, double *x, int q,
 int    qr_inv_spd(const double *A, double *Ainv, int q,
                   double *Lbuf, double *ebuf, double *tbuf, double floor_val);
 double qr_logdet_L(const double *L, int q);
+void   qr_px_gram(const double *W, int n, int ldw, int nA, double *WtW);
+int    qr_px_shift(const double *Psi_inv, const double *s3, const double *W,
+                   const double *WtW, const int *rA, int n, int q, int ldw, int nA,
+                   double *gam, double *delta, double *work);
+void   qr_shift_moments(double *m1, double *m2, const double *delta, int q);
 void   qr_project_cov(const double *S4, double *Psi, int q, int cov_struct,
                       double floor_val);
 int    qr_cov_n_params(int q, int cov_struct);

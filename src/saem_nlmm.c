@@ -218,6 +218,7 @@ SEXP C_qrmixed_saem_nlmm(SEXP s_y, SEXP s_x, SEXP s_covar, SEXP s_nc,
     double *covi    = (nc > 0) ? (double *)R_alloc((size_t)(max_ni * nc), sizeof(double)) : NULL;
 
     double *b_mode = (double *)R_alloc((size_t)q, sizeof(double));
+    double *L_prior = (double *)R_alloc((size_t)(q * q), sizeof(double));
     double *b_prop = (double *)R_alloc((size_t)q, sizeof(double));
     double *grad_q = (double *)R_alloc((size_t)q, sizeof(double));
     double *step_q = (double *)R_alloc((size_t)q, sizeof(double));
@@ -244,15 +245,14 @@ SEXP C_qrmixed_saem_nlmm(SEXP s_y, SEXP s_x, SEXP s_covar, SEXP s_nc,
 
     double *ranef_row = (double *)R_alloc((size_t)(n * q), sizeof(double));
     double *rcov_row  = (double *)R_alloc((size_t)(n * q * q), sizeof(double));
-    int    *pair_fixed = (int *)R_alloc((size_t)q, sizeof(int));
-    int    *paired_idx = (int *)R_alloc((size_t)q, sizeof(int));
-    double *b_bar      = (double *)R_alloc((size_t)q, sizeof(double));
-    double *delta_v    = (double *)R_alloc((size_t)q, sizeof(double));
-    double *P_AA       = (double *)R_alloc((size_t)(q * q), sizeof(double));
-    double *rhs_A      = (double *)R_alloc((size_t)q, sizeof(double));
-    double *sol_A      = (double *)R_alloc((size_t)q, sizeof(double));
-    double *L_sub      = (double *)R_alloc((size_t)(q * q), sizeof(double));
-    double *tmp_sub    = (double *)R_alloc((size_t)q, sizeof(double));
+    int    *px_r     = (int *)R_alloc((size_t)k, sizeof(int));
+    int    *px_j     = (int *)R_alloc((size_t)k, sizeof(int));
+    double *px_W     = (double *)R_alloc((size_t)(n * k), sizeof(double));
+    double *px_WtW   = (double *)R_alloc((size_t)(k * k), sizeof(double));
+    double *px_gam   = (double *)R_alloc((size_t)k, sizeof(double));
+    double *px_work  = (double *)R_alloc((size_t)(2 * k * k + 2 * k), sizeof(double));
+    double *px_delta = (double *)R_alloc((size_t)(n * q), sizeof(double));
+    int     px_n     = 0;
     double *b_probe    = (double *)R_alloc((size_t)k, sizeof(double));
     double *r_probe    = (double *)R_alloc((size_t)q, sizeof(double));
 
@@ -266,42 +266,52 @@ SEXP C_qrmixed_saem_nlmm(SEXP s_y, SEXP s_x, SEXP s_covar, SEXP s_nc,
     qr_project_cov(Psi, Psi_new, q, cov_struct, 1e-8);
     memcpy(Psi, Psi_new, (size_t)(q * q) * sizeof(double));
 
-    /* Detect exact additive (fixed[j] + random[r]) pairs at two probe points for PX-EM re-centering */
-    {
-        int n_chk = (n < 5) ? n : 5;
+    /* PX-EM re-centering: find the fixed effects j that enter only through
+       b_ir + w_i beta_j, i.e. dg/dbeta_j = w_i dg/db_ir with a subject-level w_i
+       that is the same at two probe points. */
+    for (int j = 0; j < k; ++j) {
         for (int r = 0; r < q; ++r) {
-            pair_fixed[r] = -1;
-            for (int j = 0; j < k; ++j) {
-                int ok_pair = 1;
-                double max_abs_jb = 0.0;
-                for (int pt = 0; pt < 2 && ok_pair; ++pt) {
-                    for (int a = 0; a < k; ++a) b_probe[a] = beta[a] + (pt == 1 ? 0.03 : 0.0);
-                    for (int a = 0; a < q; ++a) r_probe[a] = (pt == 1 ? 0.05 : 0.0);
-                    for (int i = 0; i < n_chk && ok_pair; ++i) {
-                        int s0 = starts[i], m_i = ni[i];
-                        if (nc > 0) {
-                            for (int c = 0; c < nc; ++c) {
-                                for (int t = 0; t < m_i; ++t) covi[t + c * m_i] = covar[(s0 + t) + c * N];
-                            }
-                        }
-                        qr_eval_jac_subj(&jb_bc, x + s0, m_i, covi, nc, b_probe, k, r_probe, q, Jb_mat);
-                        qr_eval_jac_subj(&jbeta_bc, x + s0, m_i, covi, nc, b_probe, k, r_probe, q, Jbt_mat);
-                        for (int t = 0; t < m_i; ++t) {
-                            double v_r = Jb_mat[t * q + r];
-                            double v_j = Jbt_mat[t * k + j];
-                            if (!R_FINITE(v_r) || !R_FINITE(v_j)) { ok_pair = 0; break; }
-                            if (fabs(v_r) > max_abs_jb) max_abs_jb = fabs(v_r);
-                            if (fabs(v_r - v_j) > 1e-8 * (1.0 + fabs(v_r))) { ok_pair = 0; break; }
-                        }
+            int ok_pair = 1;
+            double w_max = 0.0;
+            for (int pt = 0; pt < 2 && ok_pair; ++pt) {
+                for (int a = 0; a < k; ++a) b_probe[a] = beta[a] + (pt == 1 ? 0.03 * (1.0 + 0.1 * a) : 0.0);
+                for (int a = 0; a < q; ++a) r_probe[a] = (pt == 1 ? 0.05 * (1.0 + 0.3 * a) : 0.0);
+                for (int i = 0; i < n && ok_pair; ++i) {
+                    int s0 = starts[i], m_i = ni[i], t_max = 0;
+                    double v_max = 0.0;
+                    for (int c = 0; c < nc; ++c) {
+                        for (int t = 0; t < m_i; ++t) covi[t + c * m_i] = covar[(s0 + t) + c * N];
                     }
+                    qr_eval_jac_subj(&jb_bc, x + s0, m_i, covi, nc, b_probe, k, r_probe, q, Jb_mat);
+                    qr_eval_jac_subj(&jbeta_bc, x + s0, m_i, covi, nc, b_probe, k, r_probe, q, Jbt_mat);
+                    for (int t = 0; t < m_i; ++t) {
+                        double v = Jb_mat[t * q + r];
+                        if (!R_FINITE(v) || !R_FINITE(Jbt_mat[t * k + j])) { ok_pair = 0; break; }
+                        if (fabs(v) > v_max) { v_max = fabs(v); t_max = t; }
+                    }
+                    if (!ok_pair || v_max < 1e-12) { ok_pair = 0; break; }
+                    double w = Jbt_mat[t_max * k + j] / Jb_mat[t_max * q + r];
+                    for (int t = 0; t < m_i; ++t) {
+                        double v_j = Jbt_mat[t * k + j];
+                        if (fabs(v_j - w * Jb_mat[t * q + r]) > 1e-8 * (1.0 + fabs(v_j))) { ok_pair = 0; break; }
+                    }
+                    if (pt == 0) {
+                        px_W[i * k + px_n] = w;
+                    } else if (fabs(w - px_W[i * k + px_n]) > 1e-8 * (1.0 + fabs(w))) {
+                        ok_pair = 0;
+                    }
+                    if (fabs(w) > w_max) w_max = fabs(w);
                 }
-                if (ok_pair && max_abs_jb > 1e-12) {
-                    pair_fixed[r] = j;
-                    break;
-                }
+            }
+            if (ok_pair && w_max > 1e-12) {
+                px_r[px_n] = r;
+                px_j[px_n] = j;
+                ++px_n;
+                break;
             }
         }
     }
+    qr_px_gram(px_W, n, k, px_n, px_WtW);
 
     memset(A_sa, 0, (size_t)(k * k) * sizeof(double));
     memset(c1_sa, 0, (size_t)k * sizeof(double));
@@ -362,6 +372,7 @@ SEXP C_qrmixed_saem_nlmm(SEXP s_y, SEXP s_x, SEXP s_covar, SEXP s_nc,
         memset(s4_mc, 0, (size_t)(n * q * q) * sizeof(double));
         if (compute_score) memset(score_mc, 0, (size_t)(n * npar) * sizeof(double));
 
+        qr_chol(Psi, L_prior, q, 1e-12);
         for (int i = 0; i < n; ++i) {
             int s0 = starts[i], m_i = ni[i];
             if (nc > 0) {
@@ -370,6 +381,25 @@ SEXP C_qrmixed_saem_nlmm(SEXP s_y, SEXP s_x, SEXP s_covar, SEXP s_nc,
                 }
             }
             double *bi = b_cur + i * q;
+
+            /* (0) Global move on p(b_i | y_i), with u_i integrated out: independence MH
+               with the prior N(0, Psi) as proposal, so the ratio is the likelihood ratio.
+               It lets a subject leave a minor mode in which the local proposal is trapped. */
+            for (int r = 0; r < q; ++r) z_std[r] = norm_rand();
+            for (int r = 0; r < q; ++r) {
+                b_prop[r] = 0.0;
+                for (int c = 0; c <= r; ++c) b_prop[r] += L_prior[r * q + c] * z_std[c];
+            }
+            qr_eval_bc_subj(&bc, x + s0, m_i, covi, nc, beta, k, bi, q, g_cur);
+            qr_eval_bc_subj(&bc, x + s0, m_i, covi, nc, beta, k, b_prop, q, g_prop);
+            double lr_glob = 0.0;
+            for (int j = 0; j < m_i; ++j) {
+                if (!R_FINITE(g_prop[j])) { lr_glob = R_NegInf; break; }
+                lr_glob += qr_logpdf_zgh(y[s0 + j], g_prop[j], sigma, p, fam, nu, vt) -
+                           qr_logpdf_zgh(y[s0 + j], g_cur[j], sigma, p, fam, nu, vt);
+            }
+            if (log(fmax(unif_rand(), 1e-300)) < lr_glob) memcpy(bi, b_prop, (size_t)q * sizeof(double));
+
             for (int ell = 0; ell < m; ++ell) {
                 /* (i) Draw u_ij | y_ij, b_i */
                 qr_eval_bc_subj(&bc, x + s0, m_i, covi, nc, beta, k, bi, q, g_cur);
@@ -574,59 +604,30 @@ SEXP C_qrmixed_saem_nlmm(SEXP s_y, SEXP s_x, SEXP s_covar, SEXP s_nc,
                            4.0 * (double)N * S2_pos, 0.0))) / (2.0 * (double)N);
         if (sigma_new < 1e-6) sigma_new = 1e-6;
 
-        /* M-step (iii): Proposition 4 covariance projection + Phase-1 PX-EM re-centering + variance floor */
+        /* PX-EM re-centering. g and its Jacobian are unchanged by the shift
+           (beta + gamma, b_i - A_i gamma), and so are the residuals, omega, A, c2, S1
+           and S2; c1 = sum omega J (e + J beta) moves by A gamma. Re-expressing the
+           averaged statistics exactly lets Phase-2 averaging act on the re-centered
+           fixed effects too. */
+        if (px_n > 0 && qr_px_shift(Psi_inv, s3_sa, px_W, px_WtW, px_r, n, q, k, px_n,
+                                    px_gam, px_delta, px_work)) {
+            for (int a = 0; a < px_n; ++a) {
+                beta_new[px_j[a]] += px_gam[a];
+                for (int r = 0; r < k; ++r) c1_sa[r] += A_sa[r * k + px_j[a]] * px_gam[a];
+            }
+            for (int i = 0; i < n; ++i) {
+                const double *dl = px_delta + i * q;
+                for (int r = 0; r < q; ++r) b_cur[i * q + r] -= dl[r];
+                qr_shift_moments(s3_sa + i * q, s4_sa + i * q * q, dl, q);
+            }
+        }
+
+        /* M-step (iii): Proposition 4 covariance projection + variance floor */
         memset(S4_bar, 0, (size_t)(q * q) * sizeof(double));
         for (int i = 0; i < n; ++i) {
             for (int a = 0; a < q * q; ++a) S4_bar[a] += s4_sa[i * q * q + a];
         }
         for (int a = 0; a < q * q; ++a) S4_bar[a] /= (double)n;
-        if (it < K1) {
-            int qA = 0;
-            for (int r = 0; r < q; ++r) {
-                double sm = 0.0;
-                for (int i = 0; i < n; ++i) sm += s3_sa[i * q + r];
-                b_bar[r] = sm / (double)n;
-                delta_v[r] = 0.0;
-                if (pair_fixed[r] >= 0) paired_idx[qA++] = r;
-            }
-            if (qA > 0) {
-                /* Exact conditional PX-EM shift: P_AA * delta_A = (Psi_inv * b_bar)_A */
-                for (int a = 0; a < qA; ++a) {
-                    int ra = paired_idx[a];
-                    double g = 0.0;
-                    for (int c = 0; c < q; ++c) g += Psi_inv[ra * q + c] * b_bar[c];
-                    rhs_A[a] = g;
-                    for (int b = 0; b < qA; ++b) {
-                        P_AA[a * qA + b] = Psi_inv[ra * q + paired_idx[b]];
-                    }
-                }
-                qr_solve_spd(P_AA, rhs_A, sol_A, qA, L_sub, tmp_sub, 1e-10);
-                int do_shift = 0;
-                for (int a = 0; a < qA; ++a) {
-                    if (R_FINITE(sol_A[a]) && fabs(sol_A[a]) > 1e-12) {
-                        delta_v[paired_idx[a]] = sol_A[a];
-                        do_shift = 1;
-                    }
-                }
-                if (do_shift) {
-                    for (int r = 0; r < q; ++r) {
-                        if (pair_fixed[r] >= 0 && fabs(delta_v[r]) > 1e-12) {
-                            beta_new[pair_fixed[r]] += delta_v[r];
-                            for (int i = 0; i < n; ++i) {
-                                b_cur[i * q + r] -= delta_v[r];
-                            }
-                        }
-                    }
-                    for (int a = 0; a < q; ++a) {
-                        for (int b = 0; b < q; ++b) {
-                            S4_bar[a * q + b] += -delta_v[a] * b_bar[b]
-                                                 - b_bar[a] * delta_v[b]
-                                                 + delta_v[a] * delta_v[b];
-                        }
-                    }
-                }
-            }
-        }
         qr_project_cov(S4_bar, Psi_new, q, cov_struct, 1e-8);
         if (it <= K1 / 2) {
             for (int r = 0; r < q; ++r) tmp_q[r] = sqrt(fmax(Psi_new[r * q + r], 1e-12));

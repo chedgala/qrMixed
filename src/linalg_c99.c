@@ -245,3 +245,57 @@ void qr_cov_deriv_trace_quad(const double *Psi_inv, const double *b,
         }
     }
 }
+
+/* ---- PX-EM re-centering --------------------------------------------------
+   b_i ~ N(A_i gamma, Psi) is the expanded model, where column a of A_i has the
+   single non-zero entry W[i, a] in row rA[a]. */
+
+/* Upper-left nA x nA block of W'W / n (W is n x ldw, row-major) */
+void qr_px_gram(const double *W, int n, int ldw, int nA, double *WtW) {
+    for (int a = 0; a < nA; ++a) {
+        for (int b = 0; b < nA; ++b) {
+            double g = 0.0;
+            for (int i = 0; i < n; ++i) g += W[i * ldw + a] * W[i * ldw + b];
+            WtW[a * nA + b] = g / (double)n;
+        }
+    }
+}
+
+/* GLS estimate gamma = (sum A_i' Psi^-1 A_i)^-1 sum A_i' Psi^-1 s3_i and the
+   subject shifts delta_i = A_i gamma. Returns 0 (no shift) if not finite.
+   work has length 2 nA^2 + 2 nA. */
+int qr_px_shift(const double *Psi_inv, const double *s3, const double *W,
+                const double *WtW, const int *rA, int n, int q, int ldw, int nA,
+                double *gam, double *delta, double *work) {
+    double *P = work, *L = work + nA * nA;
+    double *rhs = L + nA * nA, *tmp = rhs + nA;
+    for (int a = 0; a < nA; ++a) {
+        double g = 0.0;
+        for (int i = 0; i < n; ++i) {
+            double pb = 0.0;
+            for (int c = 0; c < q; ++c) pb += Psi_inv[rA[a] * q + c] * s3[i * q + c];
+            g += W[i * ldw + a] * pb;
+        }
+        rhs[a] = g / (double)n;
+        for (int b = 0; b < nA; ++b) {
+            P[a * nA + b] = Psi_inv[rA[a] * q + rA[b]] * WtW[a * nA + b];
+        }
+    }
+    qr_solve_spd(P, rhs, gam, nA, L, tmp, 1e-10);
+    for (int a = 0; a < nA; ++a) if (!R_FINITE(gam[a])) return 0;
+    memset(delta, 0, (size_t)(n * q) * sizeof(double));
+    for (int i = 0; i < n; ++i) {
+        for (int a = 0; a < nA; ++a) delta[i * q + rA[a]] += W[i * ldw + a] * gam[a];
+    }
+    return 1;
+}
+
+/* First and second moments of b - delta from those of b (m2 row-major) */
+void qr_shift_moments(double *m1, double *m2, const double *delta, int q) {
+    for (int a = 0; a < q; ++a) {
+        for (int b = 0; b < q; ++b) {
+            m2[a * q + b] += -delta[a] * m1[b] - m1[a] * delta[b] + delta[a] * delta[b];
+        }
+    }
+    for (int a = 0; a < q; ++a) m1[a] -= delta[a];
+}

@@ -202,31 +202,44 @@ SEXP C_qrmixed_saem_lmm(SEXP s_y, SEXP s_X, SEXP s_Z,
 
     double *ranef_row = (double *)R_alloc((size_t)(n * q), sizeof(double));
     double *rcov_row  = (double *)R_alloc((size_t)(n * q * q), sizeof(double));
-    int    *pair_fixed = (int *)R_alloc((size_t)q, sizeof(int));
-    int    *paired_idx = (int *)R_alloc((size_t)q, sizeof(int));
-    double *b_bar      = (double *)R_alloc((size_t)q, sizeof(double));
-    double *delta_v    = (double *)R_alloc((size_t)q, sizeof(double));
-    double *P_AA       = (double *)R_alloc((size_t)(q * q), sizeof(double));
-    double *rhs_A      = (double *)R_alloc((size_t)q, sizeof(double));
-    double *sol_A      = (double *)R_alloc((size_t)q, sizeof(double));
-    double *L_sub      = (double *)R_alloc((size_t)(q * q), sizeof(double));
-    double *tmp_sub    = (double *)R_alloc((size_t)q, sizeof(double));
+    int    *px_r     = (int *)R_alloc((size_t)k, sizeof(int));
+    int    *px_j     = (int *)R_alloc((size_t)k, sizeof(int));
+    double *px_W     = (double *)R_alloc((size_t)(n * k), sizeof(double));
+    double *px_WtW   = (double *)R_alloc((size_t)(k * k), sizeof(double));
+    double *px_gam   = (double *)R_alloc((size_t)k, sizeof(double));
+    double *px_work  = (double *)R_alloc((size_t)(2 * k * k + 2 * k), sizeof(double));
+    double *px_delta = (double *)R_alloc((size_t)(n * q), sizeof(double));
+    int     px_n     = 0;
 
-    /* Detect random-effect columns that coincide identically with fixed-effect columns for PX-EM re-centering */
-    for (int r = 0; r < q; ++r) {
-        pair_fixed[r] = -1;
-        for (int j = 0; j < k; ++j) {
-            double max_diff = 0.0;
-            for (int idx = 0; idx < N; ++idx) {
-                double d = fabs(Z[idx + r * N] - X[idx + j * N]);
-                if (d > max_diff) max_diff = d;
+    /* PX-EM re-centering: find the fixed effects j whose column is a subject-level
+       multiple of a random-effect column, X_ij = w_i Z_ir for every observation
+       (intercepts, paired slopes, subject-level covariates and their products). */
+    for (int j = 0; j < k; ++j) {
+        for (int r = 0; r < q; ++r) {
+            int ok_pair = 1;
+            double w_max = 0.0;
+            for (int i = 0; i < n && ok_pair; ++i) {
+                double z_max = 0.0, w = 0.0;
+                for (int idx = starts[i]; idx < starts[i] + ni[i]; ++idx) {
+                    double z = Z[idx + r * N];
+                    if (fabs(z) > z_max) { z_max = fabs(z); w = X[idx + j * N] / z; }
+                }
+                for (int idx = starts[i]; idx < starts[i] + ni[i]; ++idx) {
+                    double xv = X[idx + j * N];
+                    if (fabs(xv - w * Z[idx + r * N]) > 1e-10 * (1.0 + fabs(xv))) { ok_pair = 0; break; }
+                }
+                px_W[i * k + px_n] = w;
+                if (fabs(w) > w_max) w_max = fabs(w);
             }
-            if (max_diff < 1e-12) {
-                pair_fixed[r] = j;
+            if (ok_pair && w_max > 1e-12) {
+                px_r[px_n] = r;
+                px_j[px_n] = j;
+                ++px_n;
                 break;
             }
         }
     }
+    qr_px_gram(px_W, n, k, px_n, px_WtW);
 
     /* Initialize parameters & zero accumulators */
     for (int r = 0; r < k; ++r) beta[r] = REAL(s_beta_init)[r];
@@ -456,62 +469,34 @@ SEXP C_qrmixed_saem_lmm(SEXP s_y, SEXP s_X, SEXP s_Z,
         double sigma_new = (-vt * S1 + sqrt(fmax(disc, 0.0))) / (2.0 * (double)N);
         if (sigma_new < 1e-6) sigma_new = 1e-6;
 
-        /* M-step (iii): structured covariance projection (Proposition 4) + Phase-1 PX-EM re-centering */
+        /* PX-EM re-centering. The shift (beta + gamma, b_i - A_i gamma) leaves
+           X beta + Z b, and hence omega, unchanged, so the averaged statistics are
+           re-expressed exactly in the shifted coordinates and Phase-2 averaging
+           also acts on the re-centered fixed effects. Xb_new stays unshifted for Q_nu. */
+        if (px_n > 0 && qr_px_shift(Psi_inv, s3, px_W, px_WtW, px_r, n, q, k, px_n,
+                                    px_gam, px_delta, px_work)) {
+            for (int a = 0; a < px_n; ++a) beta_new[px_j[a]] += px_gam[a];
+            for (int i = 0; i < n; ++i) {
+                const double *dl = px_delta + i * q;
+                for (int ch = 0; ch < n_chains; ++ch) {
+                    for (int r = 0; r < q; ++r) b_chains[(ch * n + i) * q + r] -= dl[r];
+                }
+                for (int idx = starts[i]; idx < starts[i] + ni[i]; ++idx) {
+                    double zd = 0.0;
+                    for (int r = 0; r < q; ++r) zd += Z[idx + r * N] * dl[r];
+                    s5[i] += 2.0 * zd * (s1[idx] * y[idx] - s2[idx]) + s1[idx] * zd * zd;
+                    s2[idx] -= s1[idx] * zd;
+                }
+                qr_shift_moments(s3 + i * q, s4 + i * q * q, dl, q);
+            }
+        }
+
+        /* M-step (iii): structured covariance projection (Proposition 4) */
         memset(S4_bar, 0, (size_t)(q * q) * sizeof(double));
         for (int i = 0; i < n; ++i) {
             for (int a = 0; a < q * q; ++a) S4_bar[a] += s4[i * q * q + a];
         }
         for (int a = 0; a < q * q; ++a) S4_bar[a] /= (double)n;
-        if (it < K1) {
-            int qA = 0;
-            for (int r = 0; r < q; ++r) {
-                double sm = 0.0;
-                for (int i = 0; i < n; ++i) sm += s3[i * q + r];
-                b_bar[r] = sm / (double)n;
-                delta_v[r] = 0.0;
-                if (pair_fixed[r] >= 0) paired_idx[qA++] = r;
-            }
-            if (qA > 0) {
-                /* Exact conditional PX-EM shift: P_AA * delta_A = (Psi_inv * b_bar)_A */
-                for (int a = 0; a < qA; ++a) {
-                    int ra = paired_idx[a];
-                    double g = 0.0;
-                    for (int c = 0; c < q; ++c) g += Psi_inv[ra * q + c] * b_bar[c];
-                    rhs_A[a] = g;
-                    for (int b = 0; b < qA; ++b) {
-                        P_AA[a * qA + b] = Psi_inv[ra * q + paired_idx[b]];
-                    }
-                }
-                qr_solve_spd(P_AA, rhs_A, sol_A, qA, L_sub, tmp_sub, 1e-10);
-                int do_shift = 0;
-                for (int a = 0; a < qA; ++a) {
-                    if (R_FINITE(sol_A[a]) && fabs(sol_A[a]) > 1e-12) {
-                        delta_v[paired_idx[a]] = sol_A[a];
-                        do_shift = 1;
-                    }
-                }
-                if (do_shift) {
-                    for (int r = 0; r < q; ++r) {
-                        if (pair_fixed[r] >= 0 && fabs(delta_v[r]) > 1e-12) {
-                            beta_new[pair_fixed[r]] += delta_v[r];
-                            for (int ch = 0; ch < n_chains; ++ch) {
-                                for (int i = 0; i < n; ++i) {
-                                    b_chains[(ch * n + i) * q + r] -= delta_v[r];
-                                }
-                            }
-                        }
-                    }
-                    for (int a = 0; a < q; ++a) {
-                        for (int b = 0; b < q; ++b) {
-                            S4_bar[a * q + b] += -delta_v[a] * b_bar[b]
-                                                 - b_bar[a] * delta_v[b]
-                                                 + delta_v[a] * delta_v[b];
-                        }
-                    }
-                    /* Keep mu_nu_buf invariant: Xb_new remains unshifted for Q_nu adjustment */
-                }
-            }
-        }
         qr_project_cov(S4_bar, Psi_new, q, cov_struct, 1e-8);
         /* Simulated annealing variance floor during first half of Phase 1 */
         if (it <= K1 / 2) {
