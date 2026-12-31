@@ -175,9 +175,9 @@ qr_nlmm <- function(y, ...) {
 #' @param estimate.nu Logical; estimate \code{nu} via spline-grid SA?
 #' @param nu.grid Optional numeric vector of positive grid points for \code{nu}.
 #'   The estimate is restricted to its range; see \code{nu.boundary}.
-#' @param max.iter Maximum SAEM iterations (default \code{350}).
+#' @param max.iter Maximum SAEM iterations (default \code{2000}); fits usually stop earlier, when \code{tol} is met.
 #' @param m Number of MH draws per subject per iteration (default \code{15}).
-#' @param c Fraction of Phase-1 iterations without memory (default \code{0.5}).
+#' @param c Fraction of \code{max.iter} used as Phase-1 iterations without memory (default \code{0.2}).
 #' @param gn.steps Number of Gauss-Newton proposal iterations (default \code{2}).
 #' @param lm.damping Levenberg-Marquardt damping for fixed-effect update (default \code{1e-6}).
 #' @param tol Relative convergence tolerance checked in Phase 2 (default \code{2e-4}).
@@ -188,7 +188,7 @@ qr_nlmm.default <- function(y, x, groups, initial, exprNL, q = NULL,
                             covar = NULL, p = 0.5, family = "zvg",
                             covariance = "pdSymm", nu = NULL,
                             estimate.nu = TRUE, nu.grid = NULL,
-                            max.iter = 350L, m = 15L, c = 0.5,
+                            max.iter = 2000L, m = 15L, c = 0.2,
                             gn.steps = 2L, lm.damping = 1e-6,
                             tol = 2e-4, M.IS = 2000L, verbose = TRUE, ...) {
   .check_dots(...)
@@ -315,7 +315,7 @@ qr_nlmm.default <- function(y, x, groups, initial, exprNL, q = NULL,
 qr_nlmm.formula <- function(y, data, groups, initial, q = NULL, covar = NULL,
                             p = 0.5, family = "zvg", covariance = "pdSymm",
                             nu = NULL, estimate.nu = TRUE, nu.grid = NULL,
-                            max.iter = 350L, m = 15L, c = 0.5,
+                            max.iter = 2000L, m = 15L, c = 0.2,
                             gn.steps = 2L, lm.damping = 1e-6,
                             tol = 2e-4, M.IS = 2000L, verbose = TRUE,
                             x_var = "x", ...) {

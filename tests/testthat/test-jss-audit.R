@@ -7,7 +7,8 @@ test_that("Cholesterol baseline numerical invariance holds to machine precision"
   d$time <- (d$year - 5) / 10
   set.seed(1)
   fit <- qr_lmm(y ~ sex + age, random = ~ 1 + time | newid, data = d,
-                p = 0.5, family = "zvg", covariance = "pdCompSymm")
+                p = 0.5, family = "zvg", covariance = "pdCompSymm",
+                max.iter = 350, c = 0.5)
   expect_equal(
     unname(coef(fit)),
     c(1.5189861304612791, -0.056058660260304635, 0.018300101775935225),
@@ -20,6 +21,14 @@ test_that("Cholesterol baseline numerical invariance holds to machine precision"
   expect_equal(fit$tol, 1e-4)
   expect_true(is.finite(fit$max.rel.change))
   expect_true(is.finite(fit$max.se.change))
+})
+
+test_that("qr_lmm() and qr_nlmm() share the documented iteration defaults", {
+  for (f in list(qrMixed:::qr_lmm.default, qrMixed:::qr_lmm.formula,
+                 qrMixed:::qr_nlmm.default, qrMixed:::qr_nlmm.formula)) {
+    expect_equal(formals(f)$max.iter, 2000L)
+    expect_equal(formals(f)$c, 0.2)
+  }
 })
 
 test_that("update() works for formula, default, NLMM, and multi-quantile fits", {

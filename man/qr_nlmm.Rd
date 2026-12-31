@@ -14,14 +14,14 @@ qr_nlmm(y, ...)
 
 \method{qr_nlmm}{default}(y, x, groups, initial, exprNL, q = NULL,
         covar = NULL, p = 0.5, family = "zvg", covariance = "pdSymm",
-        nu = NULL, estimate.nu = TRUE, nu.grid = NULL, max.iter = 350L,
-        m = 15L, c = 0.5, gn.steps = 2L, lm.damping = 1e-6, tol = 2e-4,
+        nu = NULL, estimate.nu = TRUE, nu.grid = NULL, max.iter = 2000L,
+        m = 15L, c = 0.2, gn.steps = 2L, lm.damping = 1e-6, tol = 2e-4,
         M.IS = 2000L, verbose = TRUE, ...)
 
 \method{qr_nlmm}{formula}(y, data, groups, initial, q = NULL, covar = NULL,
         p = 0.5, family = "zvg", covariance = "pdSymm", nu = NULL,
-        estimate.nu = TRUE, nu.grid = NULL, max.iter = 350L, m = 15L,
-        c = 0.5, gn.steps = 2L, lm.damping = 1e-6, tol = 2e-4,
+        estimate.nu = TRUE, nu.grid = NULL, max.iter = 2000L, m = 15L,
+        c = 0.2, gn.steps = 2L, lm.damping = 1e-6, tol = 2e-4,
         M.IS = 2000L, verbose = TRUE, x_var = "x", ...)
 }
 \arguments{
@@ -47,9 +47,9 @@ qr_nlmm(y, ...)
     \code{"lower"} or \code{"upper"}, and the standard error of \code{nu} is not
     valid; refit with a wider grid. For \code{"zghst"}, avoid values below 0.5,
     for which the zero-quantile constraint loses numerical accuracy.}
-  \item{max.iter}{Maximum SAEM iterations.}
+  \item{max.iter}{Maximum SAEM iterations. Fits usually stop earlier, when \code{tol} is met.}
   \item{m}{Number of MH draws per subject per iteration.}
-  \item{c}{Fraction of Phase-1 iterations without memory.}
+  \item{c}{Fraction of \code{max.iter} used as Phase-1 iterations without memory.}
   \item{gn.steps}{Number of Gauss-Newton proposal iterations.}
   \item{lm.damping}{Levenberg-Marquardt damping parameter.}
   \item{tol}{Relative convergence tolerance checked in Phase 2.}

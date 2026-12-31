@@ -158,9 +158,9 @@ qr_lmm <- function(y, ...) {
 #' @param estimate.nu Logical; estimate shape parameter \code{nu} via spline-grid SA?
 #' @param nu.grid Optional numeric vector of positive grid points for \code{nu}.
 #'   The estimate is restricted to its range; see \code{nu.boundary}.
-#' @param max.iter Maximum SAEM iterations (default \code{350}).
+#' @param max.iter Maximum SAEM iterations (default \code{2000}); fits usually stop earlier, when \code{tol} is met.
 #' @param m Number of Gibbs draws per chain per iteration (default \code{15}).
-#' @param c Fraction of Phase-1 iterations without memory (default \code{0.5}).
+#' @param c Fraction of \code{max.iter} used as Phase-1 iterations without memory (default \code{0.2}).
 #' @param n.chains Number of parallel persistent chains; default chooses
 #'   \code{max(1, min(5, ceiling(50 / n)))}.
 #' @param tol Relative convergence tolerance checked in Phase 2 (default \code{1e-4}).
@@ -171,7 +171,7 @@ qr_lmm <- function(y, ...) {
 qr_lmm.default <- function(y, x, z, groups, p = 0.5, family = "zvg",
                            covariance = "pdSymm", nu = NULL,
                            estimate.nu = TRUE, nu.grid = NULL,
-                           max.iter = 350L, m = 15L, c = 0.5,
+                           max.iter = 2000L, m = 15L, c = 0.2,
                            n.chains = NULL, tol = 1e-4, M.IS = 2000L,
                            verbose = TRUE, ...) {
   .check_dots(...)
@@ -264,7 +264,7 @@ qr_lmm.default <- function(y, x, z, groups, p = 0.5, family = "zvg",
 qr_lmm.formula <- function(y, random, data, p = 0.5, family = "zvg",
                            covariance = "pdSymm", nu = NULL,
                            estimate.nu = TRUE, nu.grid = NULL,
-                           max.iter = 350L, m = 15L, c = 0.5,
+                           max.iter = 2000L, m = 15L, c = 0.2,
                            n.chains = NULL, tol = 1e-4, M.IS = 2000L,
                            verbose = TRUE, ...) {
   .check_dots(...)

@@ -13,12 +13,12 @@ qr_lmm(y, ...)
 
 \method{qr_lmm}{default}(y, x, z, groups, p = 0.5, family = "zvg",
        covariance = "pdSymm", nu = NULL, estimate.nu = TRUE, nu.grid = NULL,
-       max.iter = 350L, m = 15L, c = 0.5, n.chains = NULL, tol = 1e-4,
+       max.iter = 2000L, m = 15L, c = 0.2, n.chains = NULL, tol = 1e-4,
        M.IS = 2000L, verbose = TRUE, ...)
 
 \method{qr_lmm}{formula}(y, random, data, p = 0.5, family = "zvg",
        covariance = "pdSymm", nu = NULL, estimate.nu = TRUE, nu.grid = NULL,
-       max.iter = 350L, m = 15L, c = 0.5, n.chains = NULL, tol = 1e-4,
+       max.iter = 2000L, m = 15L, c = 0.2, n.chains = NULL, tol = 1e-4,
        M.IS = 2000L, verbose = TRUE, ...)
 }
 \arguments{
@@ -43,9 +43,9 @@ qr_lmm(y, ...)
     \code{"lower"} or \code{"upper"}, and the standard error of \code{nu} is not
     valid; refit with a wider grid. For \code{"zghst"}, avoid values below 0.5,
     for which the zero-quantile constraint loses numerical accuracy.}
-  \item{max.iter}{Maximum SAEM iterations.}
+  \item{max.iter}{Maximum SAEM iterations. Fits usually stop earlier, when \code{tol} is met.}
   \item{m}{Number of Gibbs draws per chain per iteration.}
-  \item{c}{Fraction of Phase-1 iterations without memory.}
+  \item{c}{Fraction of \code{max.iter} used as Phase-1 iterations without memory.}
   \item{n.chains}{Number of persistent parallel chains.}
   \item{tol}{Relative convergence tolerance checked in Phase 2.}
   \item{M.IS}{Number of Student-\eqn{t_5} importance sampling draws for log-likelihood.}
