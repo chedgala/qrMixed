@@ -54,6 +54,9 @@ qr_nlmm <- function(y, ...) {
 
   ranef_mat <- matrix(as.numeric(raw$ranef), nrow = n, ncol = q,
                       dimnames = list(gi$levels, z_names))
+  rcov_arr <- aperm(array(as.numeric(raw$ranef_cov), dim = c(n, q, q)),
+                    c(2L, 3L, 1L))
+  dimnames(rcov_arr) <- list(z_names, z_names, gi$levels)
   w_ord <- as.numeric(raw$weights)
   weights <- w_ord[gi$inv_order]
   subj_w <- vapply(seq_len(n), function(i) {
@@ -87,6 +90,16 @@ qr_nlmm <- function(y, ...) {
   aic <- -2.0 * ll + 2.0 * npar
   bic <- -2.0 * ll + log(N) * npar
   n_it <- as.integer(raw$n_iter)
+  hist_obj <- list(
+    beta = raw$hist_beta[seq_len(n_it), , drop = FALSE],
+    sigma = raw$hist_sigma[seq_len(n_it)],
+    nu = raw$hist_nu[seq_len(n_it)],
+    alpha = raw$hist_alpha[seq_len(n_it), , drop = FALSE],
+    K1 = as.integer(floor(ctrl$c * ctrl$max.iter))
+  )
+  colnames(hist_obj$beta) <- beta_names
+  colnames(hist_obj$alpha) <- names(alpha)
+  cm <- .compute_conv_metrics(hist_obj, se_all, est_nu_flag)
 
   out <- list(
     call = call_obj,
@@ -108,9 +121,11 @@ qr_nlmm <- function(y, ...) {
     se.sigma = as.numeric(se_all[k + 1L]),
     se.alpha = se_all[(k + 2L):(k + 1L + n_alpha)],
     se.nu = if (est_nu_flag) as.numeric(se_all[npar]) else 0.0,
+    nu.boundary = .nu_boundary(as.numeric(raw$nu), nu_grid, est_nu_flag),
     se = se_all,
     vcov = vcov_mat,
     ranef = ranef_mat,
+    ranef.cov = rcov_arr,
     weights = weights,
     subject.weights = subj_w,
     mahalanobis = mahal,
@@ -123,25 +138,21 @@ qr_nlmm <- function(y, ...) {
     n = n,
     N = N,
     n.iter = n_it,
+    max.iter = ctrl$max.iter,
+    tol = ctrl$tol,
+    max.rel.change = cm$max.rel.change,
+    max.se.change = cm$max.se.change,
     converged = isTRUE(raw$converged),
     accept.rate = as.numeric(raw$accept_rate),
     elapsed = elapsed,
     c = ctrl$c,
     K1 = as.integer(floor(ctrl$c * ctrl$max.iter)),
-    history = list(
-      beta = raw$hist_beta[seq_len(n_it), , drop = FALSE],
-      sigma = raw$hist_sigma[seq_len(n_it)],
-      nu = raw$hist_nu[seq_len(n_it)],
-      alpha = raw$hist_alpha[seq_len(n_it), , drop = FALSE],
-      K1 = as.integer(floor(ctrl$c * ctrl$max.iter))
-    ),
+    history = hist_obj,
     bc = bc,
     nc = nc,
     exprNL = expr_chr,
     nl_meta = nl_meta
   )
-  colnames(out$history$beta) <- beta_names
-  colnames(out$history$alpha) <- names(alpha)
   class(out) <- "qrMixed"
   out
 }
@@ -162,6 +173,7 @@ qr_nlmm <- function(y, ...) {
 #' @param nu Optional starting (or fixed) positive shape parameter.
 #' @param estimate.nu Logical; estimate \code{nu} via spline-grid SA?
 #' @param nu.grid Optional numeric vector of positive grid points for \code{nu}.
+#'   The estimate is restricted to its range; see \code{nu.boundary}.
 #' @param max.iter Maximum SAEM iterations (default \code{350}).
 #' @param m Number of MH draws per subject per iteration (default \code{15}).
 #' @param c Fraction of Phase-1 iterations without memory (default \code{0.5}).
@@ -178,7 +190,9 @@ qr_nlmm.default <- function(y, x, groups, initial, exprNL, q = NULL,
                             max.iter = 350L, m = 15L, c = 0.5,
                             gn.steps = 2L, lm.damping = 1e-6,
                             tol = 2e-4, M.IS = 2000L, verbose = TRUE, ...) {
+  .check_dots(...)
   call_obj <- match.call()
+  call_obj[[1L]] <- quote(qr_nlmm)
   if (!is.numeric(y) || anyNA(y)) stop("'y' must be numeric without NA.", call. = FALSE)
   if (!is.numeric(x) || anyNA(x)) stop("'x' must be numeric without NA.", call. = FALSE)
   N <- length(y)
@@ -304,7 +318,9 @@ qr_nlmm.formula <- function(y, data, groups, initial, q = NULL, covar = NULL,
                             gn.steps = 2L, lm.damping = 1e-6,
                             tol = 2e-4, M.IS = 2000L, verbose = TRUE,
                             x_var = "x", ...) {
+  .check_dots(...)
   call_obj <- match.call()
+  call_obj[[1L]] <- quote(qr_nlmm)
   if (!inherits(y, "formula") || length(y) != 3L) {
     stop("Formula must be two-sided: response ~ exprNL.", call. = FALSE)
   }
@@ -314,24 +330,64 @@ qr_nlmm.formula <- function(y, data, groups, initial, q = NULL, covar = NULL,
     stop(sprintf("Column '%s' not found in 'data'; specify 'x_var'.", x_var),
          call. = FALSE)
   }
+  x_vec <- data[[x_var]]
   grp <- if (is.character(groups) && length(groups) == 1L && groups %in% names(data)) {
     data[[groups]]
   } else {
     groups
   }
-  fit <- qr_nlmm.default(y = y_vec, x = data[[x_var]], groups = grp,
+  N0 <- length(y_vec)
+  if (length(x_vec) != N0 || length(grp) != N0) {
+    stop("'y', 'x_var', and 'groups' must have compatible lengths.", call. = FALSE)
+  }
+  keep <- !is.na(y_vec) & !is.na(x_vec) & !is.na(grp)
+  cov_sub <- covar
+  if (!is.null(covar)) {
+    cov_mat0 <- as.matrix(covar)
+    if (nrow(cov_mat0) != N0) {
+      stop("'covar' must have nrow equal to length of response.", call. = FALSE)
+    }
+    keep <- keep & stats::complete.cases(cov_mat0)
+  }
+  if (!any(keep)) {
+    stop("No complete observations remain after removing missing values.",
+         call. = FALSE)
+  }
+  na_act <- NULL
+  if (!all(keep)) {
+    omit_idx <- which(!keep)
+    if (!is.null(rownames(data)) && length(rownames(data)) == N0) {
+      names(omit_idx) <- rownames(data)[omit_idx]
+    }
+    class(omit_idx) <- "omit"
+    na_act <- omit_idx
+    y_vec <- y_vec[keep]
+    x_vec <- x_vec[keep]
+    grp <- grp[keep]
+    if (!is.null(covar)) cov_sub <- as.matrix(covar)[keep, , drop = FALSE]
+  }
+  fit <- qr_nlmm.default(y = y_vec, x = x_vec, groups = grp,
                          initial = initial, exprNL = rhs_chr, q = q,
-                         covar = covar, p = p, family = family,
+                         covar = cov_sub, p = p, family = family,
                          covariance = covariance, nu = nu,
                          estimate.nu = estimate.nu, nu.grid = nu.grid,
                          max.iter = max.iter, m = m, c = c,
                          gn.steps = gn.steps, lm.damping = lm.damping,
                          tol = tol, M.IS = M.IS, verbose = verbose)
+  grp_name <- if (is.character(groups) && length(groups) == 1L) groups else NULL
+  nl_meta <- list(formula = y, x_var = x_var, group_name = grp_name)
   if (inherits(fit, "qrMixed")) {
     fit$call <- call_obj
+    fit$nl_meta <- nl_meta
+    if (!is.null(na_act)) fit$na.action <- na_act
   } else {
-    for (idx in seq_along(fit)) fit[[idx]]$call <- call_obj
+    for (idx in seq_along(fit)) {
+      fit[[idx]]$call <- call_obj
+      fit[[idx]]$nl_meta <- nl_meta
+      if (!is.null(na_act)) fit[[idx]]$na.action <- na_act
+    }
     attr(fit, "call") <- call_obj
+    if (!is.null(na_act)) attr(fit, "na.action") <- na_act
   }
   fit
 }

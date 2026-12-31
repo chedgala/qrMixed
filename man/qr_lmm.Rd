@@ -35,7 +35,14 @@ qr_lmm(y, ...)
     \code{"pdDiag"}, \code{"pdIdent"}, or \code{"pdCompSymm"}.}
   \item{nu}{Optional starting (or fixed) positive shape parameter.}
   \item{estimate.nu}{Logical; estimate \code{nu} via spline-grid stochastic approximation?}
-  \item{nu.grid}{Optional numeric vector of positive grid points for \code{nu}.}
+  \item{nu.grid}{Optional numeric vector of positive grid points for \code{nu}. If \code{NULL}, a family-specific
+    default is used: 15 log-spaced points on [1, 40] (\code{"zvg"}), [1.5, 60]
+    (\code{"zghst"}), or [0.05, 40] (\code{"znig"}, \code{"zhd"}). The estimate is
+    restricted to the range of the grid. When it lies at an end of the grid,
+    \code{summary} prints a note, the component \code{nu.boundary} of the fit is
+    \code{"lower"} or \code{"upper"}, and the standard error of \code{nu} is not
+    valid; refit with a wider grid. For \code{"zghst"}, avoid values below 0.5,
+    for which the zero-quantile constraint loses numerical accuracy.}
   \item{max.iter}{Maximum SAEM iterations.}
   \item{m}{Number of Gibbs draws per chain per iteration.}
   \item{c}{Fraction of Phase-1 iterations without memory.}
@@ -43,11 +50,24 @@ qr_lmm(y, ...)
   \item{tol}{Relative convergence tolerance checked in Phase 2.}
   \item{M.IS}{Number of Student-\eqn{t_5} importance sampling draws for log-likelihood.}
   \item{verbose}{Logical; display a text progress bar for multi-quantile fits?}
-  \item{...}{Additional arguments (currently unused).}
+  \item{...}{Additional arguments (unused; unrecognized arguments raise an error).}
 }
 \value{
 An object of class \code{"qrMixed"} when \code{length(p) == 1}, or a list of
 class \code{"qrMixed_list"} of length \code{length(p)} otherwise.
+}
+\references{
+Barndorff-Nielsen, O. E. (1997). Normal inverse Gaussian distributions and
+stochastic volatility modelling. \emph{Scandinavian Journal of Statistics},
+24(1), 1--13.
+
+Delyon, B., Lavielle, M. and Moulines, E. (1999). Convergence of a stochastic
+approximation version of the EM algorithm. \emph{The Annals of Statistics},
+27(1), 94--128.
+
+Galarza, C. E., Lachos, V. H. and Bandyopadhyay, D. (2017). Quantile regression
+in linear mixed models: a stochastic approximation EM approach. \emph{Statistics
+and Its Interface}, 10(3), 471--482.
 }
 \examples{
 set.seed(123)

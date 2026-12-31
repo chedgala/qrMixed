@@ -5,11 +5,13 @@ Version: 0.1.0
 Date: 2026-12-30
 Authors@R: c(
     person(given = c("Christian", "E."), family = "Galarza",
-           role = c("aut", "cre"), email = "cgalarza88@gmail.com"),
+           role = c("aut", "cre"), email = "cgalarza88@gmail.com",
+           comment = c(ORCID = "0000-0002-4818-6006")),
     person(given = c("Victor", "H."), family = "Lachos",
-           role = "aut", email = "hlachos@uconn.edu"))
-Imports: graphics, stats, utils
-Suggests: testthat (>= 3.0.0), ggplot2, qrLMM, qrNLMM
+           role = "aut", email = "hlachos@uconn.edu",
+           comment = c(ORCID = "0000-0002-7239-2459")))
+Imports: graphics, grDevices, stats, utils
+Suggests: testthat (>= 3.0.0), ggplot2, lme4, nlme, qrLMM, qrNLMM
 Config/testthat/edition: 3
 Description: Unified likelihood-based quantile regression for linear and
     nonlinear mixed-effects models using the zero-quantile generalized

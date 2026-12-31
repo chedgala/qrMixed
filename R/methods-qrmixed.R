@@ -3,16 +3,217 @@
 #' Extract Random Effects
 #'
 #' @param object A fitted model object.
+#' @param condVar Logical; attach subject-specific conditional covariance
+#'   matrices as \code{attr(., "postVar")} (array of dimension
+#'   \code{q x q x n})? Default \code{FALSE}.
+#' @param augFrame Logical; return a data frame augmenting predicted random
+#'   effects with subject-invariant covariates? Default \code{FALSE}.
+#' @param data Optional original data frame used to locate subject-invariant
+#'   covariates when \code{augFrame = TRUE}.
 #' @param ... Additional arguments passed to methods.
-#' @return A matrix of conditional mean random effects.
+#' @return A matrix (or data frame when \code{augFrame = TRUE}) of
+#'   conditional mean random effects.
 #' @export
 ranef <- function(object, ...) {
   UseMethod("ranef")
 }
 
 #' @export
-ranef.qrMixed <- function(object, ...) {
-  object$ranef
+ranef.qrMixed <- function(object, condVar = FALSE, augFrame = FALSE,
+                          data = NULL, ...) {
+  re <- object$ranef
+  if (isTRUE(augFrame)) {
+    df_out <- as.data.frame(re)
+    ids <- rownames(re)
+    grp_chr <- as.character(object$groups)
+    src <- if (!is.null(data) && is.data.frame(data) && nrow(data) == object$N) {
+      data
+    } else if (object$model_type == "LMM" && !is.null(object$X)) {
+      as.data.frame(object$X[, colnames(object$X) != "(Intercept)", drop = FALSE])
+    } else if (!is.null(object$covar)) {
+      as.data.frame(object$covar)
+    } else {
+      NULL
+    }
+    if (!is.null(src) && ncol(src) > 0L) {
+      first_idx <- match(ids, grp_chr)
+      for (cn in colnames(src)) {
+        if (cn %in% colnames(df_out)) next
+        col_v <- src[[cn]]
+        spl <- split(col_v, grp_chr)
+        is_inv <- all(vapply(spl, function(v) length(unique(v)) <= 1L, logical(1L)))
+        if (is_inv) {
+          df_out[[cn]] <- col_v[first_idx]
+        }
+      }
+    }
+    re <- df_out
+  }
+  if (isTRUE(condVar)) {
+    attr(re, "postVar") <- .get_ranef_cov(object)
+  }
+  re
+}
+
+#' Extract Fixed Effects
+#'
+#' @param object A fitted model object.
+#' @param ... Additional arguments passed to methods.
+#' @return A named numeric vector (or matrix for \code{"qrMixed_list"}) of
+#'   fixed-effect estimates.
+#' @export
+fixef <- function(object, ...) {
+  UseMethod("fixef")
+}
+
+#' @export
+fixef.qrMixed <- function(object, ...) {
+  object$beta
+}
+
+#' @export
+fixef.qrMixed_list <- function(object, ...) {
+  coef.qrMixed_list(object, ...)
+}
+
+#' @export
+getCall.qrMixed_list <- function(x, ...) {
+  attr(x, "call")
+}
+
+.update_qrmixed <- function(object, formula., extras, evaluate = TRUE,
+                            envir = parent.frame()) {
+  call <- stats::getCall(object)
+  if (is.null(call)) {
+    stop("Need an object with call component.", call. = FALSE)
+  }
+  if (!is.null(formula.)) {
+    old_f <- stats::formula(object)
+    if (is.null(old_f)) {
+      stop("Cannot update formula for a model fitted without a formula interface.",
+           call. = FALSE)
+    }
+    call$y <- stats::update.formula(old_f, formula.)
+  }
+  if (length(extras) > 0L) {
+    existing <- !is.na(match(names(extras), names(call)))
+    for (a in names(extras)[existing]) call[[a]] <- extras[[a]]
+    if (any(!existing)) {
+      call <- c(as.list(call), extras[!existing])
+      call <- as.call(call)
+    }
+  }
+  if (isTRUE(evaluate)) eval(call, envir) else call
+}
+
+#' @export
+update.qrMixed <- function(object, formula., ..., evaluate = TRUE) {
+  extras <- match.call(expand.dots = FALSE)$...
+  f_upd <- if (missing(formula.)) NULL else formula.
+  .update_qrmixed(object, f_upd, extras, evaluate = evaluate,
+                  envir = parent.frame())
+}
+
+#' @export
+update.qrMixed_list <- function(object, formula., ..., evaluate = TRUE) {
+  extras <- match.call(expand.dots = FALSE)$...
+  f_upd <- if (missing(formula.)) NULL else formula.
+  .update_qrmixed(object, f_upd, extras, evaluate = evaluate,
+                  envir = parent.frame())
+}
+
+#' @export
+formula.qrMixed <- function(x, type = c("fixed", "random"), ...) {
+  type <- match.arg(type)
+  if (!is.null(x$formula_meta)) {
+    return(if (type == "fixed") x$formula_meta$fixed_formula else x$formula_meta$random_formula)
+  }
+  if (!is.null(x$nl_meta$formula)) {
+    return(if (type == "fixed") x$nl_meta$formula else NULL)
+  }
+  NULL
+}
+
+#' @export
+formula.qrMixed_list <- function(x, type = c("fixed", "random"), ...) {
+  formula.qrMixed(x[[1L]], type = type, ...)
+}
+
+#' @export
+terms.qrMixed <- function(x, type = c("fixed", "random"), ...) {
+  type <- match.arg(type)
+  if (!is.null(x$formula_meta)) {
+    return(if (type == "fixed") x$formula_meta$terms_x else x$formula_meta$terms_z)
+  }
+  if (!is.null(x$nl_meta$formula) && type == "fixed") {
+    return(stats::terms(x$nl_meta$formula))
+  }
+  stop("Model 'terms' are only available for objects fitted via the formula interface.",
+       call. = FALSE)
+}
+
+#' @export
+simulate.qrMixed <- function(object, nsim = 1, seed = NULL, ...) {
+  if (!exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+    stats::runif(1)
+  }
+  if (is.null(seed)) {
+    RNGstate <- get(".Random.seed", envir = .GlobalEnv)
+  } else {
+    R.seed <- get(".Random.seed", envir = .GlobalEnv)
+    set.seed(seed)
+    RNGstate <- structure(seed, kind = as.list(RNGkind()))
+    on.exit(assign(".Random.seed", R.seed, envir = .GlobalEnv))
+  }
+  nsim <- as.integer(nsim)
+  if (length(nsim) != 1L || is.na(nsim) || nsim < 1L) {
+    stop("'nsim' must be a positive integer.", call. = FALSE)
+  }
+  n <- object$n
+  N <- object$N
+  q <- ncol(object$Psi)
+  Psi_sym <- 0.5 * (object$Psi + t(object$Psi))
+  eg <- eigen(Psi_sym, symmetric = TRUE)
+  Psi_half <- eg$vectors %*% (sqrt(pmax(eg$values, 0.0)) * t(eg$vectors))
+
+  grp_chr <- as.character(object$groups)
+  re_idx <- match(grp_chr, rownames(object$ranef))
+  if (object$model_type == "LMM") {
+    xb <- as.numeric(object$X %*% object$beta)
+  } else {
+    subj_idx_list <- lapply(seq_len(n), function(i) which(re_idx == i))
+  }
+
+  val <- matrix(NA_real_, nrow = N, ncol = nsim)
+  for (s in seq_len(nsim)) {
+    z_b <- matrix(stats::rnorm(n * q), nrow = n, ncol = q)
+    b_mat <- z_b %*% Psi_half
+    eps <- rzgh(N, mu = 0, sigma = object$sigma, p = object$p,
+                family = object$family, nu = object$nu)
+    if (object$model_type == "LMM") {
+      mu_s <- xb + rowSums(object$Z * b_mat[re_idx, , drop = FALSE])
+    } else {
+      mu_s <- numeric(N)
+      for (i in seq_len(n)) {
+        idx <- subj_idx_list[[i]]
+        if (length(idx) == 0L) next
+        covi <- if (object$nc > 0L) {
+          as.double(object$covar[idx, , drop = FALSE])
+        } else {
+          numeric(0L)
+        }
+        mu_s[idx] <- .Call(C_qrmixed_eval_bc,
+                           object$x[idx], object$beta, as.double(b_mat[i, ]),
+                           covi, as.integer(object$nc),
+                           object$bc$ops, object$bc$args, object$bc$consts)
+      }
+    }
+    val[, s] <- mu_s + eps
+  }
+  val <- as.data.frame(val)
+  colnames(val) <- paste0("sim_", seq_len(nsim))
+  attr(val, "seed") <- RNGstate
+  val
 }
 
 #' Simulated Envelope for Randomized Quantile Residuals
@@ -51,8 +252,17 @@ envelope.qrMixed <- function(object, B = 100L, level = 0.95, ...) {
 print.qrMixed <- function(x, digits = 4L, ...) {
   cat(sprintf("Z-GH Quantile %s (%s, %s) at p = %.3f\n",
               x$model_type, toupper(x$family), x$covariance, x$p))
-  cat(sprintf("Subjects = %d; Observations = %d; Iterations = %d (%s)\n",
-              x$n, x$N, x$n.iter, if (x$converged) "converged" else "max.iter"))
+  max_it_val <- if (!is.null(x$max.iter)) x$max.iter else x$n.iter
+  conv_txt <- if (isTRUE(x$converged)) {
+    sprintf("converged in %d / %d iterations", x$n.iter, max_it_val)
+  } else if (!is.null(x$max.rel.change) && is.finite(x$max.rel.change)) {
+    sprintf("NOT converged by tol = %.1e (reached max.iter = %d; last rel. change = %.2e)",
+            x$tol, x$n.iter, x$max.rel.change)
+  } else {
+    sprintf("NOT converged (reached max.iter = %d)", x$n.iter)
+  }
+  cat(sprintf("Subjects = %d; Observations = %d\nConvergence: %s\n",
+              x$n, x$N, conv_txt))
   cat("\nFixed effects:\n")
   print(round(x$beta, digits))
   cat(sprintf("\nscale (sigma) = %s", format(round(x$sigma, digits))))
@@ -90,12 +300,17 @@ summary.qrMixed <- function(object, ...) {
     nu = object$nu,
     se.nu = object$se.nu,
     estimate.nu = object$estimate.nu,
+    nu.boundary = object$nu.boundary,
     Psi = object$Psi,
     loglik = object$loglik,
     aic = object$aic,
     bic = object$bic,
     npar = object$npar,
     n.iter = object$n.iter,
+    max.iter = object$max.iter,
+    tol = object$tol,
+    max.rel.change = object$max.rel.change,
+    max.se.change = object$max.se.change,
     converged = object$converged,
     accept.rate = object$accept.rate,
     elapsed = object$elapsed,
@@ -114,10 +329,15 @@ print.summary.qrMixed <- function(x, digits = 4L, ...) {
   cat(sprintf("Quantile p = %.3f | Subjects = %d | Observations = %d\n\n",
               x$p, x$n, x$N))
   cat("Fixed effects:\n")
-  print(round(x$coef, digits))
+  stats::printCoefmat(x$coef, digits = digits, P.values = TRUE, has.Pvalue = TRUE)
   cat(sprintf("\nScale: sigma = %.4f (SE = %.4f)\n", x$sigma, x$se.sigma))
   if (x$estimate.nu) {
     cat(sprintf("Shape: nu    = %.4f (SE = %.4f)\n", x$nu, x$se.nu))
+    if (isTRUE(x$nu.boundary %in% c("lower", "upper"))) {
+      cat(sprintf(paste0("  Note: nu is at the %s end of its search grid; ",
+                         "its SE is not valid.\n        Consider a wider 'nu.grid'.\n"),
+                  x$nu.boundary))
+    }
   }
   cat("\nRandom-effects covariance Psi:\n")
   print(round(x$Psi, digits))
@@ -128,15 +348,59 @@ print.summary.qrMixed <- function(x, digits = 4L, ...) {
   }
   cat(sprintf("\nlogLik = %.2f | AIC = %.2f | BIC = %.2f | npar = %d\n",
               x$loglik, x$aic, x$bic, x$npar))
-  cat(sprintf("Iterations = %d (%s) | Accept = %.3f | Time = %.2fs\n",
-              x$n.iter, if (x$converged) "converged" else "max.iter",
-              x$accept.rate, x$elapsed))
+  max_it_val <- if (!is.null(x$max.iter)) x$max.iter else x$n.iter
+  cat(sprintf("Iterations = %d / %d | Accept = %.3f | Time = %.2fs\n",
+              x$n.iter, max_it_val, x$accept.rate, x$elapsed))
+  if (isTRUE(x$converged)) {
+    if (!is.null(x$max.rel.change) && is.finite(x$max.rel.change)) {
+      cat(sprintf("Convergence: TRUE (max rel. change = %.2e < tol = %.1e)\n",
+                  x$max.rel.change, x$tol))
+    } else {
+      cat("Convergence: TRUE\n")
+    }
+  } else if (!is.null(x$max.rel.change) && is.finite(x$max.rel.change)) {
+    cat(sprintf("Convergence: FALSE (reached max.iter = %d; max rel. change = %.2e vs tol = %.1e; max |step|/SE = %.2e)\n",
+                x$n.iter, x$max.rel.change, x$tol, x$max.se.change))
+  } else {
+    cat("Convergence: FALSE (reached max.iter)\n")
+  }
   invisible(x)
 }
 
 #' @export
-coef.qrMixed <- function(object, ...) {
-  object$beta
+coef.qrMixed <- function(object, level = 0, ...) {
+  lv <- .resolve_level(level)
+  if (lv == "population") return(object$beta)
+
+  n <- object$n
+  k <- length(object$beta)
+  mat <- matrix(rep(object$beta, each = n), nrow = n, ncol = k,
+                dimnames = list(rownames(object$ranef), names(object$beta)))
+  re <- object$ranef
+  re_nms <- colnames(re)
+  b_nms <- colnames(mat)
+  extra_cols <- NULL
+
+  if (object$model_type == "LMM") {
+    m_cols <- intersect(re_nms, b_nms)
+    for (cn in m_cols) mat[, cn] <- mat[, cn] + re[, cn]
+    u_cols <- setdiff(re_nms, b_nms)
+    if (length(m_cols) == 0L && ncol(re) <= ncol(mat) &&
+        all(grepl("^z[0-9]+$", re_nms))) {
+      for (j in seq_len(ncol(re))) mat[, j] <- mat[, j] + re[, j]
+    } else if (length(u_cols) > 0L) {
+      extra_cols <- re[, u_cols, drop = FALSE]
+    }
+  } else {
+    n_add <- min(ncol(re), ncol(mat))
+    for (j in seq_len(n_add)) mat[, j] <- mat[, j] + re[, j]
+    if (ncol(re) > ncol(mat)) {
+      extra_cols <- re[, (ncol(mat) + 1L):ncol(re), drop = FALSE]
+    }
+  }
+  df_out <- as.data.frame(mat)
+  if (!is.null(extra_cols)) df_out <- cbind(df_out, as.data.frame(extra_cols))
+  df_out
 }
 
 #' @export
@@ -145,24 +409,33 @@ vcov.qrMixed <- function(object, ...) {
 }
 
 #' @export
-fitted.qrMixed <- function(object, ...) {
-  object$fitted.values
+fitted.qrMixed <- function(object, level = "subject", ...) {
+  lv <- .resolve_level(level)
+  if (lv == "subject") return(object$fitted.values)
+  predict.qrMixed(object, level = "population")
 }
 
 #' @export
-residuals.qrMixed <- function(object, type = c("raw", "quantile"), ...) {
+residuals.qrMixed <- function(object, type = c("raw", "quantile", "pearson"),
+                              level = "subject", ...) {
   type <- match.arg(type)
-  if (type == "raw") return(object$residuals)
-  u <- pzgh(object$y, mu = object$fitted.values, sigma = object$sigma,
+  lv <- .resolve_level(level)
+  mu_hat <- fitted.qrMixed(object, level = lv)
+  if (type == "raw") {
+    return(if (lv == "subject") object$residuals else (object$y - mu_hat))
+  }
+  if (type == "pearson") {
+    return((object$y - mu_hat) / object$sigma)
+  }
+  u <- pzgh(object$y, mu = mu_hat, sigma = object$sigma,
             p = object$p, family = object$family, nu = object$nu)
   u <- pmin(pmax(u, 1e-12), 1.0 - 1e-12)
   stats::qnorm(u)
 }
 
 #' @export
-predict.qrMixed <- function(object, newdata = NULL,
-                            level = c("subject", "population"), ...) {
-  level <- match.arg(level)
+predict.qrMixed <- function(object, newdata = NULL, level = "subject", ...) {
+  level <- .resolve_level(level)
   if (is.null(newdata)) {
     if (level == "subject") return(object$fitted.values)
     if (object$model_type == "LMM") return(as.numeric(object$X %*% object$beta))
@@ -196,12 +469,49 @@ predict.qrMixed <- function(object, newdata = NULL,
     }
     return(pred)
   }
-  # NLMM population prediction
-  x_new <- as.double(newdata[["x"]])
-  cov_new <- if (object$nc > 0L) as.double(as.matrix(newdata[, colnames(object$covar), drop = FALSE])) else numeric(0L)
-  as.numeric(.Call(C_qrmixed_eval_bc, x_new, object$beta, rep(0.0, ncol(object$ranef)),
-                   cov_new, as.integer(object$nc),
-                   object$bc$ops, object$bc$args, object$bc$consts))
+  # NLMM prediction (population or subject-specific for known group IDs)
+  x_col <- if (!is.null(object$nl_meta$x_var) && object$nl_meta$x_var %in% names(newdata)) {
+    object$nl_meta$x_var
+  } else {
+    "x"
+  }
+  if (!(x_col %in% names(newdata))) {
+    stop(sprintf("Column '%s' not found in 'newdata'.", x_col), call. = FALSE)
+  }
+  x_new <- as.double(newdata[[x_col]])
+  cov_mat_new <- if (object$nc > 0L) {
+    as.matrix(newdata[, colnames(object$covar), drop = FALSE])
+  } else {
+    NULL
+  }
+  cov_new <- if (object$nc > 0L) as.double(cov_mat_new) else numeric(0L)
+  pred <- as.numeric(.Call(C_qrmixed_eval_bc, x_new, object$beta,
+                           rep(0.0, ncol(object$ranef)),
+                           cov_new, as.integer(object$nc),
+                           object$bc$ops, object$bc$args, object$bc$consts))
+  if (level == "subject") {
+    g_cand <- c(object$nl_meta$group_name, "groups", "id")
+    g_cand <- g_cand[!is.na(g_cand) & nzchar(g_cand)]
+    g_col <- g_cand[g_cand %in% names(newdata)]
+    if (length(g_col) > 0L) {
+      g_new <- as.character(newdata[[g_col[1L]]])
+      known_ids <- intersect(unique(g_new), rownames(object$ranef))
+      for (sid in known_ids) {
+        idx <- which(g_new == sid)
+        covi <- if (object$nc > 0L) {
+          as.double(cov_mat_new[idx, , drop = FALSE])
+        } else {
+          numeric(0L)
+        }
+        pred[idx] <- as.numeric(.Call(
+          C_qrmixed_eval_bc, x_new[idx], object$beta,
+          as.double(object$ranef[sid, ]), covi, as.integer(object$nc),
+          object$bc$ops, object$bc$args, object$bc$consts
+        ))
+      }
+    }
+  }
+  pred
 }
 
 #' @export
@@ -291,30 +601,294 @@ sigma.qrMixed <- function(object, ...) {
 #' Extract Random-Effects Variance Components
 #'
 #' @param x A fitted model object.
+#' @param sigma Optional scale factor included for compatibility with
+#'   \code{nlme::VarCorr}; ignored by \code{VarCorr.qrMixed}.
 #' @param ... Additional arguments passed to methods.
 #' @return A list containing the covariance matrix \code{Psi}, standard
 #'   deviations \code{sd}, correlation matrix \code{cor}, and structure name.
 #' @export
-VarCorr <- function(x, ...) {
+VarCorr <- function(x, sigma = 1, ...) {
   UseMethod("VarCorr")
 }
 
 #' @export
-VarCorr.qrMixed <- function(x, ...) {
+VarCorr.qrMixed <- function(x, sigma = 1, ...) {
   Psi <- x$Psi
   sds <- sqrt(pmax(diag(Psi), 0.0))
   cor_mat <- if (length(sds) > 1L && all(sds > 0)) stats::cov2cor(Psi) else matrix(1.0, 1L, 1L)
   dimnames(cor_mat) <- dimnames(Psi)
-  list(Psi = Psi, sd = sds, cor = cor_mat, structure = x$covariance)
+  out <- list(Psi = Psi, sd = sds, cor = cor_mat,
+              structure = x$covariance, sigma = x$sigma)
+  class(out) <- "VarCorr.qrMixed"
+  out
+}
+
+#' @export
+print.VarCorr.qrMixed <- function(x, digits = 4L, ...) {
+  cat(sprintf("Random effects covariance (%s):\n", x$structure))
+  vars <- diag(x$Psi)
+  sds <- x$sd
+  q <- length(sds)
+  tab <- data.frame(
+    Variance = formatC(vars, format = "f", digits = digits),
+    Std.Dev. = formatC(sds, format = "f", digits = digits),
+    row.names = names(sds),
+    stringsAsFactors = FALSE
+  )
+  if (q > 1L) {
+    cor_chr <- matrix("", nrow = q, ncol = q - 1L)
+    colnames(cor_chr) <- names(sds)[seq_len(q - 1L)]
+    for (i in 2L:q) {
+      for (j in 1L:(i - 1L)) {
+        cor_chr[i, j] <- formatC(x$cor[i, j], format = "f", digits = digits)
+      }
+    }
+    colnames(cor_chr)[1L] <- "Corr"
+    tab <- cbind(tab, as.data.frame(cor_chr, stringsAsFactors = FALSE))
+  }
+  print(tab, quote = FALSE)
+  if (!is.null(x$sigma) && is.finite(x$sigma)) {
+    cat(sprintf("Scale parameter (sigma): %s\n",
+                formatC(x$sigma, format = "f", digits = digits)))
+  }
+  invisible(x)
+}
+
+#' Approximate Confidence Intervals for All Model Parameters
+#'
+#' Computes Wald confidence intervals for fixed effects and variance-covariance
+#' parameters, using the log scale for strictly positive scale, shape, and
+#' diagonal variance parameters (matching \code{nlme::intervals}).
+#'
+#' @param object A fitted model object.
+#' @param level Nominal confidence level in \code{(0, 1)} (default \code{0.95}).
+#' @param ... Additional arguments passed to methods.
+#' @return An object of class \code{"intervals.qrMixed"}.
+#' @export
+intervals <- function(object, level = 0.95, ...) {
+  UseMethod("intervals")
+}
+
+#' @rdname intervals
+#' @param which Subset of parameters: \code{"all"}, \code{"fixed"}, or
+#'   \code{"var-cov"}.
+#' @export
+intervals.qrMixed <- function(object, level = 0.95,
+                              which = c("all", "fixed", "var-cov"), ...) {
+  if (!is.numeric(level) || length(level) != 1L || is.na(level) ||
+      level <= 0 || level >= 1) {
+    stop("'level' must be a single number strictly in (0, 1).", call. = FALSE)
+  }
+  which <- match.arg(which)
+  z_crit <- stats::qnorm(1.0 - 0.5 * (1.0 - level))
+
+  fixed_mat <- cbind(
+    lower = object$beta - z_crit * object$se.beta,
+    "est." = object$beta,
+    upper = object$beta + z_crit * object$se.beta
+  )
+  rownames(fixed_mat) <- names(object$beta)
+
+  alpha <- object$alpha
+  se_a <- object$se.alpha
+  vc_mat <- matrix(NA_real_, nrow = length(alpha), ncol = 3L,
+                   dimnames = list(names(alpha), c("lower", "est.", "upper")))
+  is_var <- grepl("^Psi\\.diag$|^Psi\\[([0-9]+),\\1\\]$", names(alpha)) & (alpha > 0)
+  for (i in seq_along(alpha)) {
+    if (is_var[i] && is.finite(se_a[i])) {
+      se_l <- se_a[i] / alpha[i]
+      vc_mat[i, ] <- c(alpha[i] * exp(-z_crit * se_l),
+                       alpha[i],
+                       alpha[i] * exp(z_crit * se_l))
+    } else {
+      vc_mat[i, ] <- c(alpha[i] - z_crit * se_a[i],
+                       alpha[i],
+                       alpha[i] + z_crit * se_a[i])
+    }
+  }
+
+  se_ls <- if (is.finite(object$se.sigma)) object$se.sigma / max(object$sigma, 1e-12) else NA_real_
+  sig_row <- c(object$sigma * exp(-z_crit * se_ls),
+               object$sigma,
+               object$sigma * exp(z_crit * se_ls))
+  if (isTRUE(object$estimate.nu)) {
+    nu_ok <- !isTRUE(object$nu.boundary %in% c("lower", "upper"))
+    se_ln <- if (nu_ok && is.finite(object$se.nu)) object$se.nu / max(object$nu, 1e-12) else NA_real_
+    nu_row <- c(object$nu * exp(-z_crit * se_ln),
+                object$nu,
+                object$nu * exp(z_crit * se_ln))
+    scale_mat <- rbind(sigma = sig_row, nu = nu_row)
+  } else {
+    scale_mat <- rbind(sigma = sig_row)
+  }
+  colnames(scale_mat) <- c("lower", "est.", "upper")
+
+  out <- list(
+    level = level,
+    model_type = object$model_type,
+    family = object$family,
+    covariance = object$covariance,
+    p = object$p
+  )
+  if (which != "var-cov") out$fixed <- fixed_mat
+  if (which != "fixed") {
+    out$var_cov <- vc_mat
+    out$scale <- scale_mat
+  }
+  class(out) <- "intervals.qrMixed"
+  out
+}
+
+#' @export
+print.intervals.qrMixed <- function(x, digits = 4L, ...) {
+  cat(sprintf("Approximate %.0f%% confidence intervals (%s, %s, %s, p = %.3f)\n",
+              100 * x$level, x$model_type, toupper(x$family), x$covariance, x$p))
+  if (!is.null(x$fixed)) {
+    cat("\nFixed effects:\n")
+    print(round(x$fixed, digits))
+  }
+  if (!is.null(x$var_cov)) {
+    cat(sprintf("\nRandom-effects covariance (%s):\n", x$covariance))
+    print(round(x$var_cov, digits))
+  }
+  if (!is.null(x$scale)) {
+    cat("\nScale and shape parameters (log-scale intervals):\n")
+    print(round(x$scale, digits))
+  }
+  invisible(x)
+}
+
+#' Check for Singular Random-Effects Covariance Fit
+#'
+#' @param x A fitted model object.
+#' @param tol Numerical tolerance on the standard-deviation scale (default
+#'   \code{1e-4}).
+#' @return Logical scalar (or vector for \code{"qrMixed_list"}).
+#' @export
+isSingular <- function(x, tol = 1e-4) {
+  UseMethod("isSingular")
+}
+
+#' @export
+isSingular.qrMixed <- function(x, tol = 1e-4) {
+  Psi_s <- 0.5 * (x$Psi + t(x$Psi))
+  ev <- eigen(Psi_s, symmetric = TRUE, only.values = TRUE)$values
+  sds <- sqrt(pmax(diag(Psi_s), 0.0))
+  isTRUE(any(sds < tol) || min(sqrt(pmax(ev, 0.0))) < tol)
+}
+
+#' @export
+isSingular.qrMixed_list <- function(x, tol = 1e-4) {
+  vapply(x, isSingular.qrMixed, logical(1L), tol = tol)
+}
+
+#' Extract Number of Grouping Levels (Subjects)
+#'
+#' @param object A fitted model object.
+#' @param ... Additional arguments passed to methods.
+#' @return A named integer scalar giving the number of subjects/groups.
+#' @export
+ngrps <- function(object, ...) {
+  UseMethod("ngrps")
+}
+
+#' @export
+ngrps.qrMixed <- function(object, ...) {
+  gnm <- if (!is.null(object$formula_meta$group_name)) {
+    object$formula_meta$group_name
+  } else if (!is.null(object$nl_meta$group_name)) {
+    object$nl_meta$group_name
+  } else {
+    "groups"
+  }
+  val <- as.integer(object$n)
+  names(val) <- gnm
+  val
+}
+
+#' @export
+ngrps.qrMixed_list <- function(object, ...) {
+  ngrps.qrMixed(object[[1L]], ...)
+}
+
+#' Extract Random-Effects, Conditional, or Marginal Variance-Covariance Matrix
+#'
+#' @param obj A fitted model object.
+#' @param ... Additional arguments passed to methods.
+#' @return A covariance matrix (or named list of matrices when multiple
+#'   \code{individuals} are requested).
+#' @export
+getVarCov <- function(obj, ...) {
+  UseMethod("getVarCov")
+}
+
+#' @rdname getVarCov
+#' @param individuals Integer indices or character IDs of subjects for
+#'   \code{type = "marginal"} or \code{"conditional"}.
+#' @param type Covariance type: \code{"random.effects"}, \code{"marginal"}, or
+#'   \code{"conditional"}.
+#' @export
+getVarCov.qrMixed <- function(obj, individuals = 1L,
+                              type = c("random.effects", "marginal", "conditional"),
+                              ...) {
+  type <- match.arg(type)
+  if (type == "random.effects") {
+    out <- obj$Psi
+    attr(out, "group.levels") <- rownames(obj$ranef)
+    return(out)
+  }
+  if (obj$model_type != "LMM") {
+    stop("type = 'marginal' and 'conditional' are only supported for LMM objects.",
+         call. = FALSE)
+  }
+  pr <- .zgh_prior_params(obj$family, obj$nu)
+  vt <- vartheta_p(obj$p, family = obj$family, nu = obj$nu)
+  m1 <- .Call(C_qrmixed_gig_moment, pr$lam, pr$chi, pr$psi, 1L)
+  m2 <- .Call(C_qrmixed_gig_moment, pr$lam, pr$chi, pr$psi, 2L)
+  if (abs(vt) < 1e-14 && is.finite(m1)) {
+    v_eps <- (obj$sigma^2) * m1
+  } else if (is.finite(m1) && is.finite(m2)) {
+    v_eps <- (obj$sigma^2) * (vt^2 * max(m2 - m1^2, 0.0) + m1)
+  } else {
+    warning("Theoretical Z-GH error variance is infinite for these tail parameters; using sigma^2.",
+            call. = FALSE)
+    v_eps <- obj$sigma^2
+  }
+  all_ids <- rownames(obj$ranef)
+  if (is.numeric(individuals)) {
+    sel_ids <- all_ids[as.integer(individuals)]
+  } else {
+    sel_ids <- as.character(individuals)
+  }
+  if (anyNA(sel_ids) || !all(sel_ids %in% all_ids)) {
+    stop("Invalid subject identifier(s) in 'individuals'.", call. = FALSE)
+  }
+  grp_chr <- as.character(obj$groups)
+  mats <- lapply(sel_ids, function(sid) {
+    idx <- which(grp_chr == sid)
+    ni <- length(idx)
+    Vc <- diag(v_eps, ni)
+    if (type == "conditional") {
+      return(Vc)
+    }
+    Zi <- obj$Z[idx, , drop = FALSE]
+    Zi %*% obj$Psi %*% t(Zi) + Vc
+  })
+  names(mats) <- sel_ids
+  if (length(mats) == 1L) mats[[1L]] else mats
 }
 
 #' @export
 plot.qrMixed <- function(x, type = c("convergence", "weights", "envelope",
-                                     "residuals", "qq_ranef", "curves"),
+                                     "residuals", "qq_ranef", "ranef", "curves"),
                          label.id = TRUE,
                          engine = c("auto", "base", "ggplot2"), ...) {
   type <- match.arg(type)
   engine <- .resolve_plot_engine(engine)
+
+  if (type == "ranef") {
+    return(plot_ranef(x, engine = engine, ...))
+  }
 
   if (type == "convergence") {
     k <- ncol(x$history$beta)
@@ -504,14 +1078,75 @@ plot.qrMixed <- function(x, type = c("convergence", "weights", "envelope",
 
   if (type == "qq_ranef") {
     q <- ncol(x$ranef)
+    ids <- rownames(x$ranef)
+    eff_names <- colnames(x$ranef)
+    qq_list <- vector("list", q)
+    for (r in seq_len(q)) {
+      vals <- x$ranef[, r]
+      ord <- order(vals)
+      emp <- vals[ord]
+      theo <- stats::qnorm(stats::ppoints(length(emp)))
+      yq <- stats::quantile(emp, probs = c(0.25, 0.75), names = FALSE)
+      xq <- stats::qnorm(c(0.25, 0.75))
+      sl <- diff(yq) / diff(xq)
+      ic <- yq[1L] - sl * xq[1L]
+      ref_line <- ic + sl * theo
+      is_out <- abs(theo) > stats::qnorm(0.975) |
+        abs(emp - ref_line) > 2.0 * max(abs(sl), 1e-8)
+      qq_list[[r]] <- data.frame(
+        id = ids[ord],
+        effect = eff_names[r],
+        theo = theo,
+        emp = emp,
+        ref_line = ref_line,
+        flag = is_out,
+        stringsAsFactors = FALSE
+      )
+    }
+    df_qq <- do.call(rbind, qq_list)
+    df_qq$effect <- factor(df_qq$effect, levels = eff_names)
+
+    if (engine == "ggplot2") {
+      g <- ggplot2::ggplot(df_qq, ggplot2::aes(x = theo, y = emp)) +
+        ggplot2::geom_line(ggplot2::aes(y = ref_line), colour = "#D62728",
+                           linetype = "dashed", linewidth = 0.7) +
+        ggplot2::geom_point(colour = "#1F77B4", size = 1.8, alpha = 0.85) +
+        ggplot2::facet_wrap(~ effect, scales = "free_y", nrow = 1L) +
+        ggplot2::labs(x = "Theoretical normal quantiles",
+                      y = "Predicted random effects",
+                      title = sprintf("Normal Q-Q of random effects (%s, p = %.2f)",
+                                      toupper(x$family), x$p)) +
+        .theme_qrmixed_gg()
+      if (isTRUE(label.id)) {
+        sub_out <- df_qq[df_qq$flag, , drop = FALSE]
+        if (nrow(sub_out) > 0L) {
+          g <- g + ggplot2::geom_text(data = sub_out, ggplot2::aes(label = id),
+                                      vjust = -0.55, size = 2.6,
+                                      colour = "#A93226", show.legend = FALSE)
+        }
+      }
+      print(g)
+      return(invisible(g))
+    }
+
     op <- graphics::par(mfrow = c(1L, q), mar = c(4.0, 3.8, 2.5, 0.8))
     on.exit(graphics::par(op), add = TRUE)
     for (r in seq_len(q)) {
-      stats::qqnorm(x$ranef[, r], pch = 19, cex = 0.8, col = "#1F77B4",
-                    main = sprintf("Normal Q-Q: %s", colnames(x$ranef)[r]))
-      stats::qqline(x$ranef[, r], col = "#D62728", lwd = 1.4, lty = 2)
+      sub <- df_qq[df_qq$effect == eff_names[r], , drop = FALSE]
+      graphics::plot(sub$theo, sub$emp, pch = 19, cex = 0.8, col = "#1F77B4",
+                     xlab = "Theoretical normal quantiles",
+                     ylab = "Predicted random effects",
+                     main = sprintf("Normal Q-Q: %s", eff_names[r]))
+      graphics::lines(sub$theo, sub$ref_line, col = "#D62728", lwd = 1.4, lty = 2)
+      if (isTRUE(label.id)) {
+        sub_out <- sub[sub$flag, , drop = FALSE]
+        if (nrow(sub_out) > 0L) {
+          graphics::text(sub_out$theo, sub_out$emp, labels = sub_out$id,
+                         pos = 3, cex = 0.72, col = "#A93226")
+        }
+      }
     }
-    return(invisible(x$ranef))
+    return(invisible(df_qq))
   }
 
   # type == "curves"

@@ -84,6 +84,95 @@ pzgh <- function(q, mu = 0, sigma = 1, p = 0.5, family = "zvg",
         p, fm$code, as.double(nu), isTRUE(lower.tail), isTRUE(log.p))
 }
 
+#' Quantile Function of the Zero-Quantile Generalized Hyperbolic Distribution
+#'
+#' Computes the inverse cumulative distribution function \eqn{F^{-1}(u)} of a
+#' Z-GH distribution. Uses exact closed-form expressions for \code{"ald"} and
+#' symmetric \code{"zghst"} (\code{p = 0.5}), and adaptive bracketing with
+#' \code{\link[stats]{uniroot}} for all remaining Z-GH subfamilies.
+#'
+#' @param prob Numeric vector of probabilities.
+#' @param mu Numeric vector of locations (recycled as needed).
+#' @param sigma Positive numeric scale parameter.
+#' @param p Skewness (quantile) parameter in \code{(0, 1)}.
+#' @param family Character string naming the Z-GH subfamily.
+#' @param nu Positive shape parameter (ignored for \code{"ald"}).
+#' @param lower.tail Logical; if \code{TRUE}, probabilities are \eqn{P(X \le x)}.
+#' @param log.p Logical; if \code{TRUE}, probabilities \code{prob} are given as
+#'   \eqn{\log(prob)}.
+#' @return Numeric vector of quantiles.
+#' @export
+qzgh <- function(prob, mu = 0, sigma = 1, p = 0.5, family = "zvg",
+                 nu = NULL, lower.tail = TRUE, log.p = FALSE) {
+  if (!is.numeric(prob)) stop("'prob' must be numeric.", call. = FALSE)
+  if (!is.numeric(mu)) stop("'mu' must be numeric.", call. = FALSE)
+  if (!is.numeric(sigma) || length(sigma) != 1L || is.na(sigma) || sigma <= 0) {
+    stop("'sigma' must be a single positive number.", call. = FALSE)
+  }
+  p <- .validate_prob(p)
+  if (length(p) != 1L) stop("'p' must be a scalar.", call. = FALSE)
+  fm <- .match_family(family)
+  if (is.null(nu)) nu <- .default_nu(fm$name)
+  if (!is.numeric(nu) || length(nu) != 1L || is.na(nu) || nu <= 0) {
+    stop("'nu' must be a single positive number.", call. = FALSE)
+  }
+  if (length(prob) == 0L || length(mu) == 0L) return(numeric(0L))
+
+  if (isTRUE(log.p)) {
+    u <- if (isTRUE(lower.tail)) exp(as.double(prob)) else -expm1(as.double(prob))
+  } else {
+    u <- if (isTRUE(lower.tail)) as.double(prob) else 1.0 - as.double(prob)
+  }
+
+  z_std <- numeric(length(u))
+  bad_u <- !is.na(u) & (u < 0.0 | u > 1.0)
+  if (any(bad_u)) {
+    warning("NaNs produced", call. = FALSE)
+    z_std[bad_u] <- NaN
+  }
+
+  for (i in seq_along(u)) {
+    ui <- u[i]
+    if (is.na(ui)) {
+      if (!bad_u[i]) z_std[i] <- ui
+      next
+    }
+    if (bad_u[i]) next
+    if (ui == 0.0) {
+      z_std[i] <- -Inf
+    } else if (ui == 1.0) {
+      z_std[i] <- Inf
+    } else if (abs(ui - p) < 1e-14) {
+      z_std[i] <- 0.0
+    } else if (fm$name == "ald") {
+      z_std[i] <- if (ui <= p) {
+        sqrt(p / (2.0 * (1.0 - p))) * log(ui / p)
+      } else {
+        -sqrt((1.0 - p) / (2.0 * p)) * log((1.0 - ui) / (1.0 - p))
+      }
+    } else if (fm$name == "zghst" && abs(p - 0.5) < 1e-14) {
+      z_std[i] <- stats::qt(ui, df = nu)
+    } else {
+      ut <- min(max(ui, 1e-13), 1.0 - 1e-13)
+      fn <- function(z) {
+        pzgh(z, mu = 0.0, sigma = 1.0, p = p, family = fm$name, nu = nu) - ut
+      }
+      if (ut < p) {
+        lo <- -1.0
+        while (fn(lo) > 0.0 && lo > -1e6) lo <- 2.0 * lo
+        z_std[i] <- stats::uniroot(fn, lower = lo, upper = 0.0, tol = 1e-10)$root
+      } else {
+        hi <- 1.0
+        while (fn(hi) < 0.0 && hi < 1e6) hi <- 2.0 * hi
+        z_std[i] <- stats::uniroot(fn, lower = 0.0, upper = hi, tol = 1e-10)$root
+      }
+    }
+  }
+
+  n_out <- max(length(z_std), length(mu))
+  rep_len(as.double(mu), n_out) + sigma * rep_len(z_std, n_out)
+}
+
 #' Random Generation from the Z-GH Distribution
 #'
 #' @param n Non-negative integer number of draws.

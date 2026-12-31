@@ -1,6 +1,7 @@
 \name{zgh-dist}
 \alias{dzgh}
 \alias{pzgh}
+\alias{qzgh}
 \alias{rzgh}
 \alias{vartheta_p}
 \alias{zgh_weights}
@@ -18,12 +19,15 @@ vartheta_p(p, family = "zvg", nu = NULL)
 dzgh(x, mu = 0, sigma = 1, p = 0.5, family = "zvg", nu = NULL, log = FALSE)
 pzgh(q, mu = 0, sigma = 1, p = 0.5, family = "zvg", nu = NULL,
      lower.tail = TRUE, log.p = FALSE)
+qzgh(prob, mu = 0, sigma = 1, p = 0.5, family = "zvg", nu = NULL,
+     lower.tail = TRUE, log.p = FALSE)
 rzgh(n, mu = 0, sigma = 1, p = 0.5, family = "zvg", nu = NULL)
 zgh_weights(z, p = 0.5, family = "zvg", nu = NULL)
 rgig(n, lambda, chi, psi)
 }
 \arguments{
   \item{p}{Skewness (quantile) parameter(s) strictly in \code{(0, 1)}.}
+  \item{prob}{Numeric vector of probabilities for \code{qzgh}.}
   \item{x, q}{Numeric vectors of quantiles.}
   \item{z}{Numeric vector of standardized residuals.}
   \item{mu}{Numeric vector of locations.}
@@ -42,11 +46,24 @@ rgig(n, lambda, chi, psi)
 Numeric vectors of shift coefficients, densities, probabilities, random
 variates, or implicit robustness weights \eqn{\omega(z) = E[W^{-1} \mid z]}.
 }
+\references{
+Barndorff-Nielsen, O. E. (1977). Exponentially decreasing distributions for
+the logarithm of particle size. \emph{Proceedings of the Royal Society of
+London. Series A}, 353(1674), 401--419.
+
+Barndorff-Nielsen, O. E. (1997). Normal inverse Gaussian distributions and
+stochastic volatility modelling. \emph{Scandinavian Journal of Statistics},
+24(1), 1--13.
+
+H\"ormann, W. and Leydold, J. (2014). Generating generalized inverse Gaussian
+random variates. \emph{Statistics and Computing}, 24(4), 547--557.
+}
 \examples{
 set.seed(1)
 vartheta_p(c(0.1, 0.5, 0.9), family = "zvg", nu = 2.5)
 dzgh(c(-1, 0, 1), p = 0.25, family = "zvg", nu = 2.5)
 pzgh(0, p = 0.25, family = "zvg", nu = 2.5)
+qzgh(c(0.1, 0.25, 0.9), p = 0.25, family = "zvg", nu = 2.5)
 x <- rzgh(100, p = 0.25, family = "znig", nu = 1.5)
 head(zgh_weights(x, p = 0.25, family = "znig", nu = 1.5))
 head(rgig(50, lambda = 0.5, chi = 1, psi = 2))

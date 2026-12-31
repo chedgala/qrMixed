@@ -1,0 +1,206 @@
+%\VignetteIndexEntry{Introduction to qrMixed}
+%\VignetteEngine{utils::Sweave}
+%\VignetteEncoding{UTF-8}
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{Introduction to \textbf{qrMixed}: Likelihood-Based Quantile Regression for Mixed-Effects Models}
+\author{Christian E. Galarza \and Victor H. Lachos}
+\date{December 2026}
+
+\begin{document}
+\SweaveOpts{concordance=FALSE,keep.source=TRUE,echo=TRUE}
+\maketitle
+
+\begin{abstract}
+The \textbf{qrMixed} package implements likelihood-based quantile regression
+for linear and nonlinear mixed-effects models under the zero-quantile
+generalized hyperbolic (Z-GH) family of error distributions. All
+computationally intensive steps---exact generalized inverse Gaussian (GIG)
+sampling, block Gibbs and Gauss--Newton preconditioned SAEM estimation, an
+RPN bytecode virtual machine for nonlinear model expressions, Student-$t_5$
+importance-sampling log-likelihood evaluation, and empirical Louis
+information standard errors---are implemented in zero-dependency pure C99.
+This vignette illustrates the core workflow using simulated longitudinal
+data so that it executes quickly and reproduces without external datasets.
+\end{abstract}
+
+\section{The Z-GH Error Family}
+
+Let $\epsilon$ follow a Z-GH distribution with location $0$, scale
+$\sigma > 0$, skewness/quantile parameter $p \in (0, 1)$, and shape
+parameter $\nu > 0$ (ignored for the asymmetric Laplace subfamily, ALD).
+The deterministic shift $\vartheta_p(\nu) = F_R^{-1}(1 - p)$ ensures
+$P(\epsilon \le 0) = p$. Six canonical subfamilies are available:
+\texttt{"ald"}, \texttt{"zvg"}, \texttt{"zghst"}, \texttt{"znig"},
+\texttt{"zhd"}, and \texttt{"zgh\_half"}.
+
+<<zgh_basics>>=
+library(qrMixed)
+set.seed(123)
+vartheta_p(c(0.10, 0.50, 0.90), family = "zvg", nu = 2.5)
+dzgh(c(-1, 0, 1), mu = 0, sigma = 1, p = 0.25, family = "zvg", nu = 2.5)
+pzgh(0, mu = 0, sigma = 1, p = 0.25, family = "zvg", nu = 2.5)
+qzgh(c(0.10, 0.25, 0.90), mu = 0, sigma = 1, p = 0.25, family = "zvg", nu = 2.5)
+z_draws <- rzgh(200, mu = 0, sigma = 1, p = 0.25, family = "znig", nu = 1.5)
+mean(z_draws <= 0)
+@
+
+Figure~\ref{fig:zgh} visualizes the standardized Z-GH densities across
+three quantile levels using base graphics.
+
+\begin{figure}[htbp]
+\centering
+<<fig_zgh, fig=TRUE, width=7.2, height=2.9>>=
+plot_zgh(p = c(0.10, 0.50, 0.90),
+         families = c("normal", "ald", "zvg", "znig"),
+         type = "density", engine = "base")
+@
+\caption{Standardized Z-GH densities alongside the shifted normal and ALD at
+$p \in \{0.10, 0.50, 0.90\}$.}
+\label{fig:zgh}
+\end{figure}
+
+\section{Linear Quantile Mixed-Effects Models}
+
+We simulate a balanced longitudinal dataset with $n = 25$ subjects,
+$n_i = 5$ measurements per subject, a continuous covariate, random
+intercepts, and Z-VG errors at $p = 0.50$.
+
+<<lmm_sim>>=
+set.seed(42)
+n <- 25; ni <- 5; N <- n * ni
+id <- factor(rep(seq_len(n), each = ni))
+time <- rep(seq(-1, 1, length.out = ni), times = n)
+x1 <- rnorm(N)
+b0 <- rnorm(n, 0, 0.5)
+y <- 1.5 + 0.8 * x1 + 0.4 * time + b0[id] +
+  rzgh(N, mu = 0, sigma = 0.4, p = 0.50, family = "zvg", nu = 2.5)
+dat <- data.frame(y = y, x1 = x1, time = time, id = id)
+@
+
+Models are fitted with \texttt{qr\_lmm()} using either the formula or
+matrix interface. Standard S3 methods---including \texttt{summary()},
+\texttt{fixef()}, \texttt{ranef()}, \texttt{VarCorr()}, \texttt{confint()},
+\texttt{terms()}, \texttt{formula()}, \texttt{simulate()}, and
+\texttt{update()}---work directly on the returned \texttt{qrMixed} object.
+Missing values (\texttt{NA}) in the response, fixed covariates, random
+covariates, or grouping factor are omitted consistently across all design
+matrices.
+
+<<lmm_fit>>=
+fit_lmm <- qr_lmm(y ~ x1 + time, random = ~ 1 | id, data = dat,
+                  p = 0.50, family = "zvg", covariance = "pdSymm",
+                  max.iter = 80, m = 5, M.IS = 200)
+summary(fit_lmm)
+@
+
+We can extract variance components, check interoperability with
+\texttt{update()}, and simulate replicate response vectors from the fitted
+model:
+
+<<lmm_methods>>=
+fixef(fit_lmm)
+head(ranef(fit_lmm), 4)
+VarCorr(fit_lmm)
+intervals(fit_lmm)
+isSingular(fit_lmm)
+head(predint(fit_lmm), 4)
+confint(fit_lmm)
+fit_q25 <- update(fit_lmm, p = 0.25)
+fixef(fit_q25)
+sim_y <- simulate(fit_lmm, nsim = 2, seed = 7)
+head(sim_y, 4)
+@
+
+For convergence assessment, \texttt{print()} and \texttt{summary()} report
+explicitly whether the Phase-2 relative stopping criterion was met within
+\texttt{max.iter}, along with the final maximum relative change
+(\texttt{fit\$max.rel.change}) versus \texttt{fit\$tol} and the
+standard-error-scaled step (\texttt{fit\$max.se.change}).
+
+\section{Multiple Quantiles and Crossing Checks}
+
+Supplying a vector of probabilities to \texttt{p} returns a
+\texttt{qrMixed\_list} object supporting \texttt{coef()}, \texttt{logLik()},
+\texttt{AIC()}, \texttt{BIC()}, \texttt{summary()}, \texttt{update()},
+\texttt{check\_crossing()}, and \texttt{subject\_curves()}.
+
+<<multi_q>>=
+fit_mq <- qr_lmm(y ~ x1 + time, random = ~ 1 | id, data = dat,
+                 p = c(0.25, 0.50, 0.75), family = "zvg",
+                 covariance = "pdSymm", max.iter = 60, m = 5, M.IS = 150,
+                 verbose = FALSE)
+coef(fit_mq)
+check_crossing(fit_mq)$has_crossing
+@
+
+\section{Nonlinear Quantile Mixed-Effects Models}
+
+For mechanistic curves, \texttt{qr\_nlmm()} compiles the nonlinear
+expression and its symbolic Jacobians into RPN bytecode evaluated in C99
+with zero R callbacks. Built-in templates include \texttt{nlmm\_logistic()},
+\texttt{nlmm\_biexp()}, and \texttt{nlmm\_asymp()}.
+
+<<nlmm_fit>>=
+set.seed(101)
+n_nl <- 20; ni_nl <- 5; N_nl <- n_nl * ni_nl
+grp_nl <- factor(rep(seq_len(n_nl), each = ni_nl))
+t_nl <- rep(seq(0.5, 4.0, length.out = ni_nl), times = n_nl)
+b_nl <- rnorm(n_nl, 0, 0.3)
+y_nl <- (5.0 + b_nl[grp_nl]) * exp(-0.4 * t_nl) +
+  rzgh(N_nl, mu = 0, sigma = 0.25, p = 0.50, family = "zvg", nu = 2.5)
+expr_nl <- expression((fixed[1] + random[1]) * exp(-fixed[2] * x))
+fit_nl <- qr_nlmm(y_nl, x = t_nl, groups = grp_nl, initial = c(5, 0.4),
+                  exprNL = expr_nl, p = 0.50, family = "zvg",
+                  max.iter = 60, m = 5, M.IS = 200)
+print(fit_nl)
+@
+
+\section{Diagnostics: Envelopes and Subject Influence}
+
+Model adequacy is evaluated through randomized quantile residuals
+(Dunn and Smyth, 1996) with Monte Carlo simulated envelopes and subject-level
+implicit robustness weights combined with random-effects Mahalanobis
+distances.
+
+<<diag_inf>>=
+head(influence_subjects(fit_lmm), 5)
+@
+
+\begin{figure}[htbp]
+\centering
+<<fig_env, fig=TRUE, width=5.6, height=3.8>>=
+plot(fit_lmm, type = "envelope", B = 40, engine = "base")
+@
+\caption{Simulated 95\% envelope for randomized quantile residuals from the
+fitted Z-VG linear quantile mixed model.}
+\label{fig:env}
+\end{figure}
+
+\section*{References}
+\begin{description}
+\item Barndorff-Nielsen, O. E. (1997). Normal inverse Gaussian distributions
+  and stochastic volatility modelling. \emph{Scandinavian Journal of
+  Statistics}, 24(1), 1--13.
+\item Delyon, B., Lavielle, M., and Moulines, E. (1999). Convergence of a
+  stochastic approximation version of the EM algorithm. \emph{The Annals of
+  Statistics}, 27(1), 94--128.
+\item Dunn, P. K., and Smyth, G. K. (1996). Randomized quantile residuals.
+  \emph{Journal of Computational and Graphical Statistics}, 5(3), 236--244.
+\item Galarza, C. E., Castro, L. M., Louzada, F., and Lachos, V. H. (2020).
+  Quantile regression for nonlinear mixed effects models: a likelihood based
+  perspective. \emph{Statistical Papers}, 61(3), 1281--1307.
+\item Galarza, C. E., Lachos, V. H., and Bandyopadhyay, D. (2017). Quantile
+  regression in linear mixed models: a stochastic approximation EM approach.
+  \emph{Statistics and Its Interface}, 10(3), 471--482.
+\item H\"ormann, W., and Leydold, J. (2014). Generating generalized inverse
+  Gaussian random variates. \emph{Statistics and Computing}, 24(4), 547--557.
+\item Pinheiro, J. C., and Bates, D. M. (2000). \emph{Mixed-Effects Models in
+  S and S-PLUS}. Springer, New York.
+\end{description}
+
+\end{document}

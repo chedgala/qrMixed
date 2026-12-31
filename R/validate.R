@@ -40,6 +40,15 @@
   exp(seq(log(0.05), log(40.0), length.out = G))
 }
 
+# Is the shape estimate at an end of the search grid? If so it is a
+# grid-constrained value, and its Wald standard error is not valid.
+.nu_boundary <- function(nu, nu_grid, est_nu_flag) {
+  if (!isTRUE(est_nu_flag) || length(nu_grid) < 2L) return("none")
+  if (nu <= min(nu_grid) * (1 + 1e-6)) return("lower")
+  if (nu >= max(nu_grid) * (1 - 1e-6)) return("upper")
+  "none"
+}
+
 .cov_n_params <- function(q, cov_name) {
   switch(cov_name,
          pdSymm     = as.integer(q * (q + 1L) / 2L),
@@ -51,12 +60,15 @@
 .pack_cov_alpha <- function(Psi, cov_name) {
   q <- nrow(Psi)
   if (cov_name == "pdSymm") {
-    vals <- Psi[lower.tri(Psi, diag = TRUE)]
+    # Row-wise lower triangle, matching qr_pack_cov_alpha() and
+    # qr_cov_deriv_trace_quad() in C (scores, standard errors, and history).
+    vals <- numeric(q * (q + 1L) / 2L)
     nms <- character(length(vals))
     idx <- 1L
     for (j in seq_len(q)) {
-      for (l in j:q) {
-        nms[idx] <- paste0("Psi[", l, ",", j, "]")
+      for (l in seq_len(j)) {
+        vals[idx] <- Psi[j, l]
+        nms[idx] <- paste0("Psi[", j, ",", l, "]")
         idx <- idx + 1L
       }
     }
@@ -165,4 +177,100 @@
   z_form <- as.formula(call("~", rhs[[2L]]), env = environment(random))
   g_expr <- rhs[[3L]]
   list(z_formula = z_form, group_expr = g_expr, group_name = deparse(g_expr))
+}
+
+.check_dots <- function(...) {
+  dots <- eval(substitute(alist(...)))
+  if (length(dots) > 0L) {
+    nms <- names(dots)
+    if (is.null(nms)) {
+      bad <- paste0("<unnamed#", seq_along(dots), ">")
+    } else {
+      bad <- ifelse(nzchar(nms), nms, paste0("<unnamed#", seq_along(dots), ">"))
+    }
+    stop(sprintf("Unused or unrecognized argument(s): %s",
+                 paste(bad, collapse = ", ")), call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+.compute_conv_metrics <- function(history, se_all, est_nu_flag) {
+  n_it <- nrow(history$beta)
+  if (is.null(n_it) || n_it < 2L) {
+    return(list(max.rel.change = NA_real_, max.se.change = NA_real_))
+  }
+  b_cur <- as.numeric(history$beta[n_it, ])
+  b_prev <- as.numeric(history$beta[n_it - 1L, ])
+  s_cur <- as.numeric(history$sigma[n_it])
+  s_prev <- as.numeric(history$sigma[n_it - 1L])
+  a_cur <- if (!is.null(history$alpha) && ncol(history$alpha) > 0L) {
+    as.numeric(history$alpha[n_it, ])
+  } else {
+    numeric(0L)
+  }
+  a_prev <- if (!is.null(history$alpha) && ncol(history$alpha) > 0L) {
+    as.numeric(history$alpha[n_it - 1L, ])
+  } else {
+    numeric(0L)
+  }
+  cur_vec <- c(b_cur, s_cur, a_cur,
+               if (isTRUE(est_nu_flag)) as.numeric(history$nu[n_it]))
+  prev_vec <- c(b_prev, s_prev, a_prev,
+                if (isTRUE(est_nu_flag)) as.numeric(history$nu[n_it - 1L]))
+  delta <- abs(cur_vec - prev_vec)
+  max_rel <- max(delta / (abs(prev_vec) + 1e-3))
+  max_se <- if (length(se_all) == length(delta) && any(se_all > 0)) {
+    max(delta / pmax(as.numeric(se_all), 1e-8))
+  } else {
+    NA_real_
+  }
+  list(max.rel.change = max_rel, max.se.change = max_se)
+}
+
+.resolve_level <- function(level) {
+  if (is.numeric(level) && length(level) == 1L && !is.na(level)) {
+    if (level == 0) return("population")
+    if (level == 1) return("subject")
+  }
+  if (is.character(level) && length(level) >= 1L && !is.na(level[1L])) {
+    return(match.arg(level[1L], c("subject", "population")))
+  }
+  stop("'level' must be 'subject' (or 1) or 'population' (or 0).", call. = FALSE)
+}
+
+.zgh_prior_params <- function(fam_name, nu) {
+  switch(fam_name,
+         ald      = list(lam = 1.0,       chi = 0.0, psi = 2.0),
+         zvg      = list(lam = nu,        chi = 0.0, psi = 2.0 * nu),
+         zghst    = list(lam = -0.5 * nu, chi = nu,  psi = 0.0),
+         znig     = list(lam = -0.5,      chi = nu,  psi = nu),
+         zhd      = list(lam = -1.0,      chi = nu,  psi = nu),
+         zgh_half = list(lam = 0.5,       chi = nu,  psi = nu),
+         list(lam = 1.0, chi = 0.0, psi = 2.0))
+}
+
+.get_ranef_cov <- function(object) {
+  if (!is.null(object$ranef.cov) && length(dim(object$ranef.cov)) == 3L) {
+    return(object$ranef.cov)
+  }
+  n <- object$n
+  q <- ncol(object$ranef)
+  ids <- rownames(object$ranef)
+  effs <- colnames(object$ranef)
+  arr <- array(0.0, dim = c(q, q, n), dimnames = list(effs, effs, ids))
+  if (object$model_type == "LMM" && !is.null(object$Z) && !is.null(object$weights)) {
+    Psi_inv <- .safe_inv_info(object$Psi)
+    sig2 <- max(object$sigma^2, 1e-12)
+    grp_chr <- as.character(object$groups)
+    for (i in seq_len(n)) {
+      idx <- which(grp_chr == ids[i])
+      Zi <- object$Z[idx, , drop = FALSE]
+      wi <- object$weights[idx]
+      prec_i <- Psi_inv + crossprod(Zi, wi * Zi) / sig2
+      arr[, , i] <- .safe_inv_info(prec_i)
+    }
+  } else {
+    for (i in seq_len(n)) arr[, , i] <- object$Psi
+  }
+  arr
 }

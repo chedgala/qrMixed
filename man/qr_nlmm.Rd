@@ -39,7 +39,14 @@ qr_nlmm(y, ...)
   \item{covariance}{Random-effects covariance structure.}
   \item{nu}{Optional starting (or fixed) positive shape parameter.}
   \item{estimate.nu}{Logical; estimate \code{nu} via spline-grid SA?}
-  \item{nu.grid}{Optional positive numeric grid for \code{nu}.}
+  \item{nu.grid}{Optional positive numeric grid for \code{nu}. If \code{NULL}, a family-specific
+    default is used: 15 log-spaced points on [1, 40] (\code{"zvg"}), [1.5, 60]
+    (\code{"zghst"}), or [0.05, 40] (\code{"znig"}, \code{"zhd"}). The estimate is
+    restricted to the range of the grid. When it lies at an end of the grid,
+    \code{summary} prints a note, the component \code{nu.boundary} of the fit is
+    \code{"lower"} or \code{"upper"}, and the standard error of \code{nu} is not
+    valid; refit with a wider grid. For \code{"zghst"}, avoid values below 0.5,
+    for which the zero-quantile constraint loses numerical accuracy.}
   \item{max.iter}{Maximum SAEM iterations.}
   \item{m}{Number of MH draws per subject per iteration.}
   \item{c}{Fraction of Phase-1 iterations without memory.}
@@ -50,11 +57,24 @@ qr_nlmm(y, ...)
   \item{verbose}{Logical; display a text progress bar for multi-quantile fits?}
   \item{x_var}{Optional character name of the primary predictor column in
     \code{data} (default \code{"x"}).}
-  \item{...}{Additional arguments (currently unused).}
+  \item{...}{Additional arguments (unused; unrecognized arguments raise an error).}
 }
 \value{
 An object of class \code{"qrMixed"} (or \code{"qrMixed_list"} when
 \code{length(p) > 1}).
+}
+\references{
+Delyon, B., Lavielle, M. and Moulines, E. (1999). Convergence of a stochastic
+approximation version of the EM algorithm. \emph{The Annals of Statistics},
+27(1), 94--128.
+
+Galarza, C. E., Castro, L. M., Louzada, F. and Lachos, V. H. (2020). Quantile
+regression for nonlinear mixed effects models: a likelihood based perspective.
+\emph{Statistical Papers}, 61(3), 1281--1307.
+
+Kuhn, E. and Lavielle, M. (2004). Coupling a stochastic approximation version
+of EM with an MCMC procedure. \emph{ESAIM: Probability and Statistics}, 8,
+115--131.
 }
 \examples{
 set.seed(123)

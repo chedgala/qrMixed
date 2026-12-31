@@ -1,0 +1,12 @@
+bibentry(
+  bibtype = "Manual",
+  header  = "To cite qrMixed in publications use:",
+  title   = "qrMixed: Likelihood-Based Quantile Regression for Mixed-Effects Models",
+  author  = c(
+    person(given = c("Christian", "E."), family = "Galarza"),
+    person(given = c("Victor", "H."), family = "Lachos")
+  ),
+  year    = "2026",
+  note    = "R package version 0.1.0",
+  url     = "https://github.com/chedgala/qrMixed"
+)

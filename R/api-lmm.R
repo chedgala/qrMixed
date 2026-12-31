@@ -54,6 +54,9 @@ qr_lmm <- function(y, ...) {
   # Map subject-ordered quantities back to original observation order
   ranef_mat <- matrix(as.numeric(raw$ranef), nrow = n, ncol = q,
                       dimnames = list(gi$levels, z_names))
+  rcov_arr <- aperm(array(as.numeric(raw$ranef_cov), dim = c(n, q, q)),
+                    c(2L, 3L, 1L))
+  dimnames(rcov_arr) <- list(z_names, z_names, gi$levels)
   w_ord <- as.numeric(raw$weights)
   weights <- w_ord[gi$inv_order]
   subj_w <- vapply(seq_len(n), function(i) {
@@ -77,6 +80,16 @@ qr_lmm <- function(y, ...) {
   aic <- -2.0 * ll + 2.0 * npar
   bic <- -2.0 * ll + log(N) * npar
   n_it <- as.integer(raw$n_iter)
+  hist_obj <- list(
+    beta = raw$hist_beta[seq_len(n_it), , drop = FALSE],
+    sigma = raw$hist_sigma[seq_len(n_it)],
+    nu = raw$hist_nu[seq_len(n_it)],
+    alpha = raw$hist_alpha[seq_len(n_it), , drop = FALSE],
+    K1 = as.integer(floor(ctrl$c * ctrl$max.iter))
+  )
+  colnames(hist_obj$beta) <- x_names
+  colnames(hist_obj$alpha) <- names(alpha)
+  cm <- .compute_conv_metrics(hist_obj, se_all, est_nu_flag)
 
   out <- list(
     call = call_obj,
@@ -98,9 +111,11 @@ qr_lmm <- function(y, ...) {
     se.sigma = as.numeric(se_all[k + 1L]),
     se.alpha = se_all[(k + 2L):(k + 1L + n_alpha)],
     se.nu = if (est_nu_flag) as.numeric(se_all[npar]) else 0.0,
+    nu.boundary = .nu_boundary(as.numeric(raw$nu), nu_grid, est_nu_flag),
     se = se_all,
     vcov = vcov_mat,
     ranef = ranef_mat,
+    ranef.cov = rcov_arr,
     weights = weights,
     subject.weights = subj_w,
     mahalanobis = mahal,
@@ -113,22 +128,18 @@ qr_lmm <- function(y, ...) {
     n = n,
     N = N,
     n.iter = n_it,
+    max.iter = ctrl$max.iter,
+    tol = ctrl$tol,
+    max.rel.change = cm$max.rel.change,
+    max.se.change = cm$max.se.change,
     converged = isTRUE(raw$converged),
     accept.rate = 1.0,
     elapsed = elapsed,
     c = ctrl$c,
     K1 = as.integer(floor(ctrl$c * ctrl$max.iter)),
-    history = list(
-      beta = raw$hist_beta[seq_len(n_it), , drop = FALSE],
-      sigma = raw$hist_sigma[seq_len(n_it)],
-      nu = raw$hist_nu[seq_len(n_it)],
-      alpha = raw$hist_alpha[seq_len(n_it), , drop = FALSE],
-      K1 = as.integer(floor(ctrl$c * ctrl$max.iter))
-    ),
+    history = hist_obj,
     formula_meta = formula_meta
   )
-  colnames(out$history$beta) <- x_names
-  colnames(out$history$alpha) <- names(alpha)
   class(out) <- "qrMixed"
   out
 }
@@ -145,6 +156,7 @@ qr_lmm <- function(y, ...) {
 #' @param nu Optional starting (or fixed) positive shape parameter.
 #' @param estimate.nu Logical; estimate shape parameter \code{nu} via spline-grid SA?
 #' @param nu.grid Optional numeric vector of positive grid points for \code{nu}.
+#'   The estimate is restricted to its range; see \code{nu.boundary}.
 #' @param max.iter Maximum SAEM iterations (default \code{350}).
 #' @param m Number of Gibbs draws per chain per iteration (default \code{15}).
 #' @param c Fraction of Phase-1 iterations without memory (default \code{0.5}).
@@ -161,7 +173,9 @@ qr_lmm.default <- function(y, x, z, groups, p = 0.5, family = "zvg",
                            max.iter = 350L, m = 15L, c = 0.5,
                            n.chains = NULL, tol = 1e-4, M.IS = 2000L,
                            verbose = TRUE, ...) {
+  .check_dots(...)
   call_obj <- match.call()
+  call_obj[[1L]] <- quote(qr_lmm)
   if (!is.numeric(y) || anyNA(y)) stop("'y' must be numeric without NA.", call. = FALSE)
   x <- as.matrix(x)
   z <- as.matrix(z)
@@ -252,12 +266,37 @@ qr_lmm.formula <- function(y, random, data, p = 0.5, family = "zvg",
                            max.iter = 350L, m = 15L, c = 0.5,
                            n.chains = NULL, tol = 1e-4, M.IS = 2000L,
                            verbose = TRUE, ...) {
+  .check_dots(...)
   call_obj <- match.call()
+  call_obj[[1L]] <- quote(qr_lmm)
   fixed_form <- y
   rf <- .parse_random_formula(random)
-  mf_fixed <- stats::model.frame(fixed_form, data = data, na.action = stats::na.omit)
-  keep_rows <- rownames(mf_fixed)
-  data_sub <- data[keep_rows, , drop = FALSE]
+  mf_x0 <- stats::model.frame(fixed_form, data = data, na.action = stats::na.pass)
+  mf_z0 <- stats::model.frame(rf$z_formula, data = data, na.action = stats::na.pass)
+  grp0 <- eval(rf$group_expr, envir = data, enclos = environment(random))
+  if (length(grp0) != nrow(data)) {
+    stop("Grouping variable in 'random' must have length equal to nrow(data).",
+         call. = FALSE)
+  }
+  keep <- stats::complete.cases(mf_x0) & !is.na(grp0)
+  if (ncol(mf_z0) > 0L) {
+    keep <- keep & stats::complete.cases(mf_z0)
+  }
+  if (!any(keep)) {
+    stop("No complete observations remain after removing missing values.",
+         call. = FALSE)
+  }
+  na_act <- NULL
+  if (!all(keep)) {
+    omit_idx <- which(!keep)
+    names(omit_idx) <- rownames(data)[omit_idx]
+    class(omit_idx) <- "omit"
+    na_act <- omit_idx
+    data_sub <- data[keep, , drop = FALSE]
+  } else {
+    data_sub <- data
+  }
+  mf_fixed <- stats::model.frame(fixed_form, data = data_sub, na.action = stats::na.fail)
   y_vec <- as.double(stats::model.response(mf_fixed))
   tr_x <- stats::terms(mf_fixed)
   xlev_x <- stats::.getXlevels(tr_x, mf_fixed)
@@ -286,12 +325,15 @@ qr_lmm.formula <- function(y, random, data, p = 0.5, family = "zvg",
   if (inherits(fit, "qrMixed")) {
     fit$call <- call_obj
     fit$formula_meta <- meta
+    if (!is.null(na_act)) fit$na.action <- na_act
   } else {
     for (idx in seq_along(fit)) {
       fit[[idx]]$call <- call_obj
       fit[[idx]]$formula_meta <- meta
+      if (!is.null(na_act)) fit[[idx]]$na.action <- na_act
     }
     attr(fit, "call") <- call_obj
+    if (!is.null(na_act)) attr(fit, "na.action") <- na_act
   }
   fit
 }
