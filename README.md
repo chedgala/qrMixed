@@ -274,7 +274,7 @@ sc_lmm <- subject_curves(fits_lmm, ids = c("162", "12", "160"), x_var = "t_s")
 plot(sc_lmm)
 
 # Stratified subset directly through plot() (NLMM)
-plot(fits_nlmm, type = "subjects", ids = c("1989F6", "1988F5", "1988P6"))
+plot(fits_nlmm, type = "subjects", ids = c("1989F6", "1990F3", "1988P2"))
 
 # All subjects using base graphics
 plot(subject_curves(fits_nlmm, n.subjects = Inf), ncol = 6, engine = "base")

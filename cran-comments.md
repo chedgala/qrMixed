@@ -7,7 +7,7 @@ zero-quantile generalized hyperbolic (Z-GH) family in zero-dependency pure C99.
 ## Test environments
 
 * Local Windows 11 x86_64, R 4.5.0 (Rtools45 / GCC 14.3.0)
-* Win-Builder R-devel (pending upload)
+* Win-Builder R-devel (uploaded 2026-12-31 00:37:57 UTC; awaiting email log)
 
 ## R CMD check results
 
