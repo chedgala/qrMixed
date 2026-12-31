@@ -59,3 +59,14 @@ test_that("Exact nestings: Z-VG(1) == ALD and Z-GHST(p=0.5) == Student-t", {
   w <- zgh_weights(c(0, 2, 10), p = 0.5, family = "zghst", nu = 4)
   expect_equal(w, 5 / (4 + c(0, 4, 100)), tolerance = 1e-12)
 })
+
+test_that("GIG C99 sampler terminates cleanly under extreme omega and non-finite bounds", {
+  set.seed(99)
+  x1 <- rgig(200L, -2.0, 1e12, 1.5)
+  x2 <- rgig(200L,  0.5, 1e16, 2.0)
+  x3 <- rgig(200L, -1.5, 1e-10, 1e-10)
+  x4 <- rgig(50L,  -2.0, Inf, 1.5)
+  for (x in list(x1, x2, x3, x4)) {
+    expect_true(all(is.finite(x) & x > 0))
+  }
+})
