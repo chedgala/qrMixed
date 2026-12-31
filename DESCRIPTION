@@ -1,0 +1,30 @@
+Package: qrMixed
+Type: Package
+Title: Likelihood-Based Quantile Regression for Mixed-Effects Models
+Version: 0.1.0
+Date: 2026-12-30
+Authors@R: c(
+    person(given = c("Christian", "E."), family = "Galarza",
+           role = c("aut", "cre"), email = "cgalarza88@gmail.com"),
+    person(given = c("Victor", "H."), family = "Lachos",
+           role = "aut", email = "hlachos@uconn.edu"))
+Imports: graphics, stats, utils
+Suggests: testthat (>= 3.0.0), ggplot2, qrLMM, qrNLMM
+Config/testthat/edition: 3
+Description: Unified likelihood-based quantile regression for linear and
+    nonlinear mixed-effects models using the zero-quantile generalized
+    hyperbolic (Z-GH) family of error distributions. Includes the asymmetric
+    Laplace (ALD), variance-gamma (Z-VG), generalized hyperbolic skew-t
+    (Z-GHST), normal inverse Gaussian (Z-NIG), hyperbolic-dual (Z-HD), and
+    GH(1/2) subfamilies, four random-effects covariance structures
+    (unstructured, diagonal, identity-scaled, and compound symmetry), and a
+    zero-dependency C99 computational core implementing block Gibbs and
+    Gauss-Newton preconditioned SAEM algorithms with a bytecode virtual
+    machine for nonlinear expressions, heavy-tailed Student-t importance
+    sampling log-likelihoods, empirical Louis information standard errors,
+    and randomized quantile residual diagnostics.
+License: GPL (>= 2)
+Encoding: UTF-8
+NeedsCompilation: yes
+URL: https://github.com/chedgala/qrMixed
+BugReports: https://github.com/chedgala/qrMixed/issues

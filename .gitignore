@@ -1,0 +1,11 @@
+.RData
+.Rhistory
+.Rproj.user/
+CRAN-SUBMISSION
+*.tar.gz
+*.Rcheck/
+src/*.o
+src/*.dll
+src/*.so
+Rplots.pdf
+tests/testthat/Rplots.pdf

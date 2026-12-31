@@ -1,0 +1,10 @@
+^reports$
+^cran-comments\.md$
+^README\.md$
+\.Rproj$
+^\.Rproj\.user$
+^\.git$
+^\.gitignore$
+^src/.*\.o$
+^src/.*\.dll$
+^src/.*\.so$

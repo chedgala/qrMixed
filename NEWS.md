@@ -1,0 +1,6 @@
+# qrMixed 0.1.0
+
+* Initial release implementing likelihood-based quantile regression for linear and nonlinear mixed-effects models via zero-quantile generalized hyperbolic (Z-GH) mixtures.
+* Zero-dependency pure-C99 computational core (`.Call`) with exact block Gibbs SAEM for LMMs, Gauss-Newton preconditioned SAEM with an RPN bytecode virtual machine for NLMMs, exact conditional PX-EM hierarchical re-centering (handling both fully and partially paired random effects), closed-form structured random-effects covariance updates (`pdSymm`, `pdDiag`, `pdIdent`, `pdCompSymm`), heavy-tailed Student-$t_5$ importance sampling log-likelihoods, and empirical Louis information standard errors.
+* Full distribution utilities (`dzgh`, `pzgh`, `rzgh`, `vartheta_p`, `zgh_weights`, `rgig`) and subfamilies (`ald`, `zvg`, `zghst`, `znig`, `zhd`, `zghhalf`).
+* Complete S3 modeling methods (`print`, `summary`, `coef`, `confint`, `vcov`, `sigma`, `VarCorr`, `ranef`, `fitted`, `residuals`, `predict`, `logLik`, `AIC`, `BIC`, `extractAIC`, `nobs`, `anova`, `envelope`, `plot`) for single- and multi-quantile fits, plus high-level helpers (`compare_families`, `compare_covariances`, `influence_subjects`, `check_crossing`, `marginal_quantiles`, `subject_curves`, `plot_convergence`, `plot_zgh`, `nlmm_logistic` with `q = 2` or `3`, `nlmm_biexp`, `nlmm_asymp`).
