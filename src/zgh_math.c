@@ -463,7 +463,27 @@ static double zgh_pdf_std_integrand(double t, const void *par) {
     return (lp < -700.0) ? 0.0 : exp(fmin(lp, 700.0));
 }
 
+/* Mass between 0 and z. A single adaptive pass over a very long interval can
+ * miss the mass near zero, so the range beyond |z| = 16 is split into panels
+ * whose endpoints double. */
+static double zgh_mass_from_zero(double z, const zgh_par_t *zp) {
+    double sgn = (z > 0.0) ? 1.0 : -1.0;
+    double az = fabs(z);
+    double lo = 0.0, hi = fmin(az, 16.0), acc = 0.0;
+    for (;;) {
+        double a = (sgn > 0.0) ? lo : -hi;
+        double b = (sgn > 0.0) ? hi : -lo;
+        acc += gk15_adapt(zgh_pdf_std_integrand, zp, a, b, 1e-10, 1e-9, 16);
+        if (hi >= az) break;
+        lo = hi;
+        hi = fmin(az, 2.0 * hi);
+    }
+    return acc;
+}
+
 double qr_cdf_zgh_scalar(double z, double p, int fam, double nu, double vt) {
+    if (ISNAN(z)) return z;
+    if (!R_FINITE(z)) return (z > 0.0) ? 1.0 : 0.0;
     if (z == 0.0) return p;
     if (fam == FAM_ALD) {
         double a = sqrt(2.0 + vt * vt);
@@ -478,9 +498,9 @@ double qr_cdf_zgh_scalar(double z, double p, int fam, double nu, double vt) {
     zgh_par_t zp = { fam, p, nu, vt };
     double val;
     if (z > 0.0) {
-        val = p + gk15_adapt(zgh_pdf_std_integrand, &zp, 0.0, z, 1e-10, 1e-9, 16);
+        val = p + zgh_mass_from_zero(z, &zp);
     } else {
-        val = p - gk15_adapt(zgh_pdf_std_integrand, &zp, z, 0.0, 1e-10, 1e-9, 16);
+        val = p - zgh_mass_from_zero(z, &zp);
     }
     return fmin(fmax(val, 1e-15), 1.0 - 1e-15);
 }
@@ -523,8 +543,11 @@ SEXP C_qrmixed_dzgh(SEXP s_y, SEXP s_mu, SEXP s_sigma, SEXP s_p,
     double *po = REAL(out);
     const double *py = REAL(s_y), *pm = REAL(s_mu);
     for (int i = 0; i < n; ++i) {
-        double lp = qr_logpdf_zgh(py[i % ny], pm[i % nm], sigma, p, fam, nu, vt);
-        po[i] = give_log ? lp : ((lp < -700.0) ? 0.0 : exp(fmin(lp, 700.0)));
+        double z = (py[i % ny] - pm[i % nm]) / sigma;
+        double lp = ISNAN(z) ? z : (R_FINITE(z) ?
+                    qr_logpdf_zgh(py[i % ny], pm[i % nm], sigma, p, fam, nu, vt) :
+                    R_NegInf);
+        po[i] = (give_log || ISNAN(lp)) ? lp : ((lp < -700.0) ? 0.0 : exp(fmin(lp, 700.0)));
     }
     Rf_unprotect(1);
     return out;
@@ -549,7 +572,7 @@ SEXP C_qrmixed_pzgh(SEXP s_q, SEXP s_mu, SEXP s_sigma, SEXP s_p,
         double z = (pq[i % nq] - pm[i % nm]) / sigma;
         double F = qr_cdf_zgh_scalar(z, p, fam, nu, vt);
         if (!lower) F = 1.0 - F;
-        po[i] = logp ? log(fmax(F, 1e-300)) : F;
+        po[i] = ISNAN(F) ? F : (logp ? log(fmax(F, 1e-300)) : F);
     }
     Rf_unprotect(1);
     return out;

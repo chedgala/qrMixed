@@ -156,7 +156,8 @@ compare_covariances <- function(object,
         y = object$y, x = object$X, z = object$Z, groups = object$groups,
         p = object$p, family = object$family, covariance = cs,
         nu = if (object$estimate.nu) NULL else object$nu,
-        estimate.nu = object$estimate.nu, verbose = FALSE
+        estimate.nu = object$estimate.nu, nu.grid = object$nu.grid,
+        verbose = FALSE
       )
     } else {
       fits[[i]] <- qr_nlmm.default(
@@ -165,7 +166,8 @@ compare_covariances <- function(object,
         q = ncol(object$ranef), covar = object$covar,
         p = object$p, family = object$family, covariance = cs,
         nu = if (object$estimate.nu) NULL else object$nu,
-        estimate.nu = object$estimate.nu, verbose = FALSE
+        estimate.nu = object$estimate.nu, nu.grid = object$nu.grid,
+        verbose = FALSE
       )
     }
   }
@@ -1290,7 +1292,9 @@ plot_profiles <- function(data, y, x = NULL, groups = NULL, facet = NULL,
 #' @param seed Optional integer seed; restores \code{.Random.seed} on exit.
 #' @param max.iter Optional SAEM iteration cap per bootstrap refit.
 #' @param verbose Logical; display a text progress bar?
-#' @return An object of class \code{"boot.qrMixed"}.
+#' @return An object of class \code{"boot.qrMixed"}. Component \code{n.success}
+#'   counts completed refits and \code{n.converged} those that met the tolerance.
+#'   Refits use the \code{nu.grid} and \code{tol} of \code{object}.
 #' @export
 boot_qrMixed <- function(object, B = 100L,
                          type = c("parametric", "cluster"),
@@ -1319,6 +1323,7 @@ boot_qrMixed <- function(object, B = 100L,
   p_names <- names(orig_vec)
   reps <- matrix(NA_real_, nrow = B, ncol = length(orig_vec),
                  dimnames = list(NULL, p_names))
+  conv <- rep(NA, B)
 
   if (type == "parametric") {
     sim_df <- simulate.qrMixed(object, nsim = B)
@@ -1345,6 +1350,7 @@ boot_qrMixed <- function(object, B = 100L,
                          family = object$family, covariance = object$covariance,
                          nu = if (object$estimate.nu) NULL else object$nu,
                          estimate.nu = object$estimate.nu,
+                         nu.grid = object$nu.grid, tol = object$tol,
                          max.iter = it_b, m = 10L, c = object$c,
                          M.IS = 50L, verbose = FALSE)
         } else {
@@ -1355,6 +1361,7 @@ boot_qrMixed <- function(object, B = 100L,
                           covariance = object$covariance,
                           nu = if (object$estimate.nu) NULL else object$nu,
                           estimate.nu = object$estimate.nu,
+                          nu.grid = object$nu.grid, tol = object$tol,
                           max.iter = it_b, m = 10L, c = object$c,
                           M.IS = 50L, verbose = FALSE)
         }
@@ -1370,6 +1377,7 @@ boot_qrMixed <- function(object, B = 100L,
                          family = object$family, covariance = object$covariance,
                          nu = if (object$estimate.nu) NULL else object$nu,
                          estimate.nu = object$estimate.nu,
+                         nu.grid = object$nu.grid, tol = object$tol,
                          max.iter = it_b, m = 10L, c = object$c,
                          M.IS = 50L, verbose = FALSE)
         } else {
@@ -1385,6 +1393,7 @@ boot_qrMixed <- function(object, B = 100L,
                           family = object$family, covariance = object$covariance,
                           nu = if (object$estimate.nu) NULL else object$nu,
                           estimate.nu = object$estimate.nu,
+                          nu.grid = object$nu.grid, tol = object$tol,
                           max.iter = it_b, m = 10L, c = object$c,
                           M.IS = 50L, verbose = FALSE)
         }
@@ -1394,6 +1403,7 @@ boot_qrMixed <- function(object, B = 100L,
     if (!is.null(fit_b)) {
       reps[b, ] <- c(fit_b$beta, fit_b$sigma,
                      if (isTRUE(object$estimate.nu)) fit_b$nu)
+      conv[b] <- isTRUE(fit_b$converged)
     }
     if (show_pb) utils::setTxtProgressBar(pb, b)
   }
@@ -1403,6 +1413,8 @@ boot_qrMixed <- function(object, B = 100L,
     replicates = reps,
     B = B,
     n.success = sum(stats::complete.cases(reps)),
+    converged = conv,
+    n.converged = sum(conv, na.rm = TRUE),
     type = type,
     level = level,
     model_type = object$model_type,
@@ -1414,11 +1426,20 @@ boot_qrMixed <- function(object, B = 100L,
   out
 }
 
+# Completed refits and refits that met the tolerance are different counts
+.cat_boot_counts <- function(x) {
+  cat(sprintf("Replicates: %d of %d completed, %d converged\n",
+              x$n.success, x$B, x$n.converged))
+  if (x$n.converged < x$n.success) {
+    cat("  (all completed replicates are used; the others reached max.iter)\n")
+  }
+}
+
 #' @export
 print.boot.qrMixed <- function(x, digits = 4L, ...) {
   cat(sprintf("Bootstrap qrMixed (%s, %s, %s, p = %.3f)\n",
               x$type, x$model_type, toupper(x$family), x$p))
-  cat(sprintf("Replicates: %d / %d succeeded\n", x$n.success, x$B))
+  .cat_boot_counts(x)
   se_b <- apply(x$replicates, 2L, stats::sd, na.rm = TRUE)
   tab <- cbind(Estimate = x$original, "Boot SE" = se_b)
   print(round(tab, digits))
@@ -1440,7 +1461,8 @@ summary.boot.qrMixed <- function(object, level = object$level, ...) {
   tab <- cbind(Estimate = est, Bias = mean_b - est, "Boot SE" = se_b,
                "CI low" = lo, "CI high" = hi, "Pr(>|z|)" = pval)
   res <- list(table = tab, type = object$type, B = object$B,
-              n.success = object$n.success, level = level,
+              n.success = object$n.success,
+              n.converged = object$n.converged, level = level,
               model_type = object$model_type, family = object$family,
               p = object$p)
   class(res) <- "summary.boot.qrMixed"
@@ -1451,7 +1473,8 @@ summary.boot.qrMixed <- function(object, level = object$level, ...) {
 print.summary.boot.qrMixed <- function(x, digits = 4L, ...) {
   cat(sprintf("Bootstrap Summary (%s, %s, %s, p = %.3f, %.0f%% CI)\n",
               x$type, x$model_type, toupper(x$family), x$p, 100 * x$level))
-  cat(sprintf("Replicates: %d / %d succeeded\n\n", x$n.success, x$B))
+  .cat_boot_counts(x)
+  cat("\n")
   stats::printCoefmat(x$table, digits = digits, P.values = TRUE, has.Pvalue = TRUE)
   invisible(x)
 }

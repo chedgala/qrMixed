@@ -615,8 +615,11 @@ VarCorr <- function(x, sigma = 1, ...) {
 VarCorr.qrMixed <- function(x, sigma = 1, ...) {
   Psi <- x$Psi
   sds <- sqrt(pmax(diag(Psi), 0.0))
-  cor_mat <- if (length(sds) > 1L && all(sds > 0)) stats::cov2cor(Psi) else matrix(1.0, 1L, 1L)
-  dimnames(cor_mat) <- dimnames(Psi)
+  # Correlations with a zero-variance effect are undefined (NA)
+  cor_mat <- matrix(NA_real_, nrow(Psi), ncol(Psi), dimnames = dimnames(Psi))
+  pos <- sds > 0
+  if (any(pos)) cor_mat[pos, pos] <- stats::cov2cor(Psi[pos, pos, drop = FALSE])
+  diag(cor_mat) <- 1.0
   out <- list(Psi = Psi, sd = sds, cor = cor_mat,
               structure = x$covariance, sigma = x$sigma)
   class(out) <- "VarCorr.qrMixed"

@@ -121,6 +121,7 @@ qr_nlmm <- function(y, ...) {
     se.sigma = as.numeric(se_all[k + 1L]),
     se.alpha = se_all[(k + 2L):(k + 1L + n_alpha)],
     se.nu = if (est_nu_flag) as.numeric(se_all[npar]) else 0.0,
+    nu.grid = if (est_nu_flag) nu_grid else NULL,
     nu.boundary = .nu_boundary(as.numeric(raw$nu), nu_grid, est_nu_flag),
     se = se_all,
     vcov = vcov_mat,

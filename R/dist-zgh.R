@@ -131,6 +131,7 @@ qzgh <- function(prob, mu = 0, sigma = 1, p = 0.5, family = "zvg",
     z_std[bad_u] <- NaN
   }
 
+  no_root <- FALSE
   for (i in seq_along(u)) {
     ui <- u[i]
     if (is.na(ui)) {
@@ -157,18 +158,25 @@ qzgh <- function(prob, mu = 0, sigma = 1, p = 0.5, family = "zvg",
       fn <- function(z) {
         pzgh(z, mu = 0.0, sigma = 1.0, p = p, family = fm$name, nu = nu) - ut
       }
-      if (ut < p) {
-        lo <- -1.0
-        while (fn(lo) > 0.0 && lo > -1e6) lo <- 2.0 * lo
-        z_std[i] <- stats::uniroot(fn, lower = lo, upper = 0.0, tol = 1e-10)$root
+      # Double the bracket away from zero; heavy tails can need very large values
+      sgn <- if (ut < p) -1.0 else 1.0
+      far <- sgn
+      while (sgn * fn(far) < 0.0 && abs(far) < 1e60) far <- 2.0 * far
+      if (sgn * fn(far) < 0.0) {
+        z_std[i] <- NaN
+        no_root <- TRUE
       } else {
-        hi <- 1.0
-        while (fn(hi) < 0.0 && hi < 1e6) hi <- 2.0 * hi
-        z_std[i] <- stats::uniroot(fn, lower = 0.0, upper = hi, tol = 1e-10)$root
+        near <- if (abs(far) > 1.0) 0.5 * far else 0.0
+        z_std[i] <- stats::uniroot(fn, lower = min(near, far),
+                                   upper = max(near, far), tol = 1e-10)$root
       }
     }
   }
 
+  if (no_root) {
+    warning("NaNs produced: some quantiles lie too far in the tail to be computed",
+            call. = FALSE)
+  }
   n_out <- max(length(z_std), length(mu))
   rep_len(as.double(mu), n_out) + sigma * rep_len(z_std, n_out)
 }
