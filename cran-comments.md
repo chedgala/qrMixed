@@ -1,18 +1,58 @@
 ## Submission notes
 
-This is a new submission (`qrMixed` 0.1.0), implementing likelihood-based
-quantile regression for linear and nonlinear mixed-effects models under the
-zero-quantile generalized hyperbolic (Z-GH) family in zero-dependency pure C99.
+This is a new submission (`qrMixed` 0.1.0). The package implements
+likelihood-based quantile regression for linear and nonlinear mixed-effects
+models under the zero-quantile generalized hyperbolic (Z-GH) family. The
+computational core is written in C99 and uses no external libraries.
 
 ## Test environments
 
-* Local Windows 11 x86_64, R 4.5.0 (Rtools45 / GCC 14.3.0)
-* Win-Builder R-devel (uploaded 2026-12-31 12:49:49 UTC; awaiting email log)
+* Local: Windows 11 x86_64, R 4.5.0 (Rtools45)
+* Win-Builder: Windows Server 2022 x64, R-devel (2026-12-27 r91164 ucrt),
+  checked 2026-12-31 20:34 UTC
 
 ## R CMD check results
 
-Local `R CMD check --as-cran --no-manual` (`_R_CHECK_CRAN_INCOMING_=FALSE`):
+Win-Builder R-devel:
 
-0 errors | 0 warnings | 0 notes
+0 errors | 0 warnings | 1 note
 
-All `testthat` tests passed (0 failed, 0 warned, 0 skipped; 190 assertions).
+* checking CRAN incoming feasibility ... NOTE
+
+  New submission.
+
+  Possibly misspelled words in DESCRIPTION: ALD, GH, GHST, HD, NIG, SAEM,
+  bytecode. These are spelled correctly: the first six are abbreviations of
+  distribution and algorithm names (for example, ALD is the asymmetric Laplace
+  distribution and SAEM is the stochastic approximation EM algorithm), and
+  "bytecode" is a standard computing term.
+
+Local `R CMD check --as-cran`, including the PDF manual and the vignette:
+
+0 errors | 0 warnings | 3 notes
+
+* checking CRAN incoming feasibility ... NOTE
+
+  New submission.
+
+* checking sizes of PDF files under 'inst/doc' ... NOTE
+
+  GhostScript is not installed on the local machine.
+
+* checking HTML version of manual ... NOTE
+
+  Math rendering was not checked because package 'V8' is not installed on the
+  local machine.
+
+The last two notes come from the local setup, not from the package. They do not
+appear on Win-Builder.
+
+## Tests
+
+455 expectations passed under `--as-cran`, with no failures or warnings. Four
+longer tests are skipped on CRAN with `skip_on_cran()`; the full suite (475
+expectations) passes when run locally.
+
+## Downstream dependencies
+
+There are none, as this is a new package.

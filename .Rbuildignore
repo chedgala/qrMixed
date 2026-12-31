@@ -9,3 +9,4 @@
 ^src/.*\.dll$
 ^src/.*\.so$
 ^CRAN-SUBMISSION$
+^readme$
