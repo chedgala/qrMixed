@@ -281,3 +281,12 @@
   }
   arr
 }
+
+# Variance of the initial residuals, for the starting value of Psi. The smaller of
+# the sample variance and the squared MAD is used, because a few extreme residuals
+# can inflate the former by orders of magnitude.
+.robust_var <- function(r) {
+  v <- stats::var(r)
+  m <- stats::mad(r)^2
+  max(if (m > 0) min(v, m) else v, 1e-12)
+}

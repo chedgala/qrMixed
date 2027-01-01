@@ -224,7 +224,11 @@ qr_lmm.default <- function(y, x, z, groups, p = 0.5, family = "zvg",
   ols <- tryCatch(qr.coef(qr(X_ord), y_ord), error = function(e) rep(0.0, ncol(X_ord)))
   ols[!is.finite(ols)] <- 0.0
   res0 <- y_ord - as.numeric(X_ord %*% ols)
-  init_Psi <- diag(rep(0.25 * max(stats::var(res0), 1e-4) + 1e-3, ncol(Z_ord)), ncol(Z_ord))
+  # Starting variances on the scale of the response, divided by the mean square of
+  # each column of z, so that the units of the covariates do not change the fit.
+  z2 <- colMeans(Z_ord^2)
+  z2[!is.finite(z2) | z2 <= 0] <- 1
+  init_Psi <- diag(0.25 * .robust_var(res0) / z2, ncol(Z_ord))
 
   if (length(p_vec) == 1L) {
     init_sig <- .default_init_sigma(res0, fm$name, p_vec[1L])

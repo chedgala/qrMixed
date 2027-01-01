@@ -58,7 +58,7 @@ data("Cholesterol", package = "qrLMM")
 chol <- transform(Cholesterol, y = cholst / 100, time = (year - 5) / 10)
 
 set.seed(1)
-fit <- qr_lmm(y ~ sex + age, random = ~ 1 + time | newid, data = chol,
+fit <- qr_lmm(y ~ sex + age + time, random = ~ 1 + time | newid, data = chol,
               p = 0.50, family = "zvg", covariance = "pdSymm")
 summary(fit)
 ```
@@ -72,33 +72,34 @@ Quantile p = 0.500 | Subjects = 200 | Observations = 1044
 
 Fixed effects:
              Estimate Std. Error   CI 2.5%  CI 97.5% z value Pr(>|z|)
-(Intercept)  1.498226   0.163162  1.178434  1.818018   9.182  < 2e-16 ***
-sex         -0.061633   0.054509 -0.168469  0.045203  -1.131    0.258
-age          0.018659   0.003405  0.011985  0.025333   5.480 4.26e-08 ***
+(Intercept)  1.571213   0.161176  1.255314  1.887112   9.748  < 2e-16 ***
+sex         -0.061324   0.055155 -0.169426  0.046778  -1.112    0.266
+age          0.018963   0.003462  0.012178  0.025748   5.478 4.31e-08 ***
+time         0.289031   0.025098  0.239839  0.338223  11.516  < 2e-16 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-Scale: sigma = 0.2061 (SE = 0.0074)
-Shape: nu    = 1.4329 (SE = 0.3819)
+Scale: sigma = 0.2065 (SE = 0.0073)
+Shape: nu    = 1.3938 (SE = 0.3540)
 
 Random-effects covariance Psi:
             (Intercept)   time
-(Intercept)      0.1518 0.0537
-time             0.0537 0.1268
+(Intercept)      0.1452 0.0332
+time             0.0332 0.0434
 
 Random effects (first 6 subjects):
   (Intercept)    time
-1      0.0286  0.2635
-2      1.2314  0.6752
-3      0.3491  0.0784
-4     -0.1612 -0.0844
-5     -0.7887  0.0178
-6     -0.0223 -0.1867
+1     -0.0574  0.0283
+2      1.1467  0.3671
+3      0.2559 -0.0836
+4     -0.1984 -0.0941
+5     -0.8694 -0.1708
+6     -0.0828 -0.2351
 ... (194 more subjects; use ranef() for all)
 
-logLik = -195.88 | AIC = 407.76 | BIC = 447.37 | npar = 8
-Iterations = 876 / 2000 | Accept = 1.000 | Time = 17.96s
-Convergence: TRUE (max rel. change = 2.30e-05 < tol = 1.0e-04)
+logLik = -142.00 | AIC = 302.01 | BIC = 346.56 | npar = 9
+Iterations = 770 / 2000 | Accept = 1.000 | Time = 12.94s
+Convergence: TRUE (max rel. change = 5.29e-05 < tol = 1.0e-04)
 ```
 
 SAEM is a stochastic algorithm: set a seed to reproduce a fit exactly. The last lines of the summary say whether the tolerance was met before `max.iter`; see the [practical notes](#practical-notes).
@@ -191,31 +192,32 @@ intervals(fit)
 
 <!-- output -->
 ```text
-(Intercept)         sex         age
-   1.498226   -0.061633    0.018659
+(Intercept)         sex         age        time
+   1.571213   -0.061324    0.018963    0.289031
 Random effects covariance (pdSymm):
             Variance Std.Dev.   Corr
-(Intercept)   0.1518   0.3896
-time          0.1268   0.3561 0.3870
-Scale parameter (sigma): 0.2061
+(Intercept)   0.1452   0.3810
+time          0.0434   0.2084 0.4181
+Scale parameter (sigma): 0.2065
 Approximate 95% confidence intervals (LMM, ZVG, pdSymm, p = 0.500)
 
 Fixed effects:
               lower    est.  upper
-(Intercept)  1.1784  1.4982 1.8180
-sex         -0.1685 -0.0616 0.0452
-age          0.0120  0.0187 0.0253
+(Intercept)  1.2553  1.5712 1.8871
+sex         -0.1694 -0.0613 0.0468
+age          0.0122  0.0190 0.0257
+time         0.2398  0.2890 0.3382
 
 Random-effects covariance (pdSymm):
           lower   est.  upper
-Psi[1,1] 0.1217 0.1518 0.1894
-Psi[2,1] 0.0244 0.0537 0.0830
-Psi[2,2] 0.0911 0.1268 0.1766
+Psi[1,1] 0.1176 0.1452 0.1792
+Psi[2,1] 0.0144 0.0332 0.0520
+Psi[2,2] 0.0263 0.0434 0.0715
 
 Scale and shape parameters (log-scale intervals):
        lower   est.  upper
-sigma 0.1921 0.2061 0.2210
-nu    0.8498 1.4329 2.4158
+sigma 0.1927 0.2065 0.2214
+nu    0.8473 1.3938 2.2927
 ```
 
 Other extractors:
@@ -255,16 +257,16 @@ print(predint(fit, level = 0.95), n = 4)
 
 <!-- output -->
 ```text
-  (Intercept)     time
-1    0.028645 0.263461
-2    1.231441 0.675218
-3    0.349097 0.078402
+  (Intercept)      time
+1   -0.057361  0.028284
+2    1.146726  0.367127
+3    0.255873 -0.083609
 Analytical Random-Effects Prediction Intervals (level = 95%)
  id      effect estimate     se   lower  upper
-  1 (Intercept)   0.0286 0.0677 -0.1040 0.1612
-  2 (Intercept)   1.2314 0.0739  1.0865 1.3764
-  3 (Intercept)   0.3491 0.0638  0.2241 0.4740
-  4 (Intercept)  -0.1612 0.1133 -0.3834 0.0609
+  1 (Intercept)  -0.0574 0.0650 -0.1847 0.0700
+  2 (Intercept)   1.1467 0.0713  1.0069 1.2865
+  3 (Intercept)   0.2559 0.0648  0.1289 0.3828
+  4 (Intercept)  -0.1984 0.1069 -0.4079 0.0111
 ... (396 more rows)
 ```
 
@@ -292,8 +294,8 @@ predict(fit, newdata = new, level = 1)
 
 <!-- output -->
 ```text
-[1] 2.2446 2.1830
-[1] 2.4050 2.3433
+[1] 2.4742 2.4129
+[1] 2.4310 2.3697
 ```
 
 <!-- hide -->
@@ -310,7 +312,7 @@ Pass a vector to `p`:
 
 ```r
 set.seed(1)
-fits <- qr_lmm(y ~ sex + age, random = ~ 1 + time | newid, data = chol,
+fits <- qr_lmm(y ~ sex + age + time, random = ~ 1 + time | newid, data = chol,
                p = c(0.10, 0.25, 0.50, 0.75, 0.90), family = "zvg",
                covariance = "pdSymm", verbose = FALSE)
 round(coef(fits), 3)
@@ -318,12 +320,12 @@ round(coef(fits), 3)
 
 <!-- output -->
 ```text
-       (Intercept)    sex   age
-p=0.10       1.258 -0.061 0.018
-p=0.25       1.388 -0.058 0.018
-p=0.50       1.501 -0.061 0.019
-p=0.75       1.619 -0.067 0.019
-p=0.90       1.740 -0.068 0.019
+       (Intercept)    sex   age  time
+p=0.10       1.361 -0.058 0.018 0.286
+p=0.25       1.475 -0.058 0.018 0.288
+p=0.50       1.570 -0.062 0.019 0.289
+p=0.75       1.705 -0.065 0.019 0.282
+p=0.90       1.843 -0.064 0.019 0.280
 ```
 
 <!-- fig: chol_quantiles 9 3.6 -->
@@ -348,9 +350,9 @@ head(marginal_quantiles(fit, probs = c(0.10, 0.50, 0.90), B = 1000), 3)
 ```text
 [1] FALSE
   conditional  q0.10  q0.50  q0.90
-1      2.0337 1.5069 2.0581 2.5795
-2      2.0337 1.4846 2.0511 2.5843
-3      2.0337 1.4691 2.0373 2.5990
+1      1.9722 1.4486 1.9872 2.5109
+2      2.0300 1.5025 2.0413 2.5860
+3      2.0878 1.5311 2.0969 2.6606
 ```
 
 ### Bootstrap
@@ -366,15 +368,16 @@ summary(bt)
 <!-- output -->
 ```text
 Bootstrap Summary (cluster, LMM, ZVG, p = 0.500, 95% CI)
-Replicates: 20 of 20 completed, 5 converged
+Replicates: 20 of 20 completed, 4 converged
   (all completed replicates are used; the others reached max.iter)
 
               Estimate       Bias    Boot SE     CI low CI high Pr(>|z|)
-(Intercept)  1.4982258  0.0306350  0.1696593  1.2357077   1.769  < 2e-16 ***
-sex         -0.0616328  0.0072937  0.0521865 -0.1462150   0.033   0.2376
-age          0.0186592 -0.0009104  0.0043570  0.0109975   0.025 1.85e-05 ***
-sigma        0.2060537 -0.0018099  0.0058648  0.1962974   0.216  < 2e-16 ***
-nu           1.4328504  0.1664791  0.7344906  1.0000000   3.333   0.0511 .
+(Intercept)  1.571e+00 -2.547e-02  1.412e-01  1.353e+00   1.829  < 2e-16 ***
+sex         -6.132e-02 -2.401e-03  5.970e-02 -1.799e-01   0.041  0.30433
+age          1.896e-02  5.952e-04  3.515e-03  1.238e-02   0.024 6.85e-08 ***
+time         2.890e-01  1.518e-05  1.926e-02  2.528e-01   0.318  < 2e-16 ***
+sigma        2.065e-01  1.117e-03  9.613e-03  1.908e-01   0.224  < 2e-16 ***
+nu           1.394e+00 -4.544e-02  3.864e-01  1.000e+00   2.299  0.00031 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 ```
@@ -422,35 +425,35 @@ Quantile p = 0.500 | Subjects = 48 | Observations = 412
 
 Fixed effects:
       Estimate Std. Error CI 2.5% CI 97.5% z value Pr(>|z|)
-beta1  17.2670     0.8968 15.5092  19.0247  19.254  < 2e-16 ***
-beta2  55.2677     0.7328 53.8314  56.7041  75.415  < 2e-16 ***
-beta3   8.4401     0.2013  8.0455   8.8347  41.927  < 2e-16 ***
-beta4   4.0540     1.3312  1.4450   6.6630   3.045  0.00232 **
+beta1  17.2569     0.9207 15.4523  19.0615  18.743  < 2e-16 ***
+beta2  55.1897     0.7200 53.7785  56.6009  76.651  < 2e-16 ***
+beta3   8.4179     0.1929  8.0397   8.7960  43.628  < 2e-16 ***
+beta4   3.9450     1.3140  1.3696   6.5204   3.002  0.00268 **
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-Scale: sigma = 1.8132 (SE = 1.8114)
-Shape: nu    = 0.0062 (SE = 0.0128)
+Scale: sigma = 1.5467 (SE = 1.4305)
+Shape: nu    = 0.0090 (SE = 0.0173)
 
 Random-effects covariance Psi:
         b1      b2     b3
-b1 20.8869 12.5649 3.0038
-b2 12.5649 17.0991 3.6343
-b3  3.0038  3.6343 1.0026
+b1 20.4247 12.4904 3.0473
+b2 12.4904 17.4320 3.7566
+b3  3.0473  3.7566 1.0419
 
 Random effects (first 6 subjects):
             b1     b2     b3
-1988F1  2.2150 0.5255 0.4413
-1988F2  3.1707 2.2697 0.3235
-1988F3  7.5577 2.9847 0.5012
-1988F4 -0.0935 1.1418 0.0192
-1988F5  8.6076 5.0941 1.1572
-1988F6  5.4845 3.9072 0.7292
+1988F1  2.2178 0.6145 0.4627
+1988F2  3.0919 2.2333 0.3101
+1988F3  7.3676 2.6265 0.4099
+1988F4 -0.0948 1.1911 0.0410
+1988F5  8.4825 5.0657 1.1811
+1988F6  5.4976 3.9853 0.7594
 ... (42 more subjects; use ranef() for all)
 
-logLik = -532.56 | AIC = 1089.13 | BIC = 1137.38 | npar = 12
-Iterations = 833 / 2000 | Accept = 0.907 | Time = 20.44s
-Convergence: TRUE (max rel. change = 1.61e-04 < tol = 2.0e-04)
+logLik = -533.27 | AIC = 1090.53 | BIC = 1138.78 | npar = 12
+Iterations = 858 / 2000 | Accept = 0.904 | Time = 15.81s
+Convergence: TRUE (max rel. change = 1.59e-04 < tol = 2.0e-04)
 ```
 
 Here `beta1` is the asymptote for genotype F, `beta2` the time at which half of it is reached, `beta3` the growth scale, and `beta4` the difference in asymptote for genotype P.
@@ -484,7 +487,7 @@ predict(soy_q2, newdata = data.frame(Time = c(30, 60), Plot = "1988F1"), level =
 
 ```r
 set.seed(1)
-cmp <- compare_families(y ~ sex + age, random = ~ 1 + time | newid,
+cmp <- compare_families(y ~ sex + age + time, random = ~ 1 + time | newid,
                         data = chol, p = 0.50,
                         families = c("ald", "zvg", "zghst", "znig"))
 cmp
@@ -495,10 +498,10 @@ cmp
 Z-GH Quantile LMM - Error Family Comparison (p = 0.50)
 --------------------------------------------------------------
  Family df  logLik    AIC    BIC    nu LRT_vs_ALD p_value delta_AIC
-    ZVG  8 -195.77 407.54 447.15 1.460      2.248   0.134     0.000
-    ALD  7 -196.89 407.79 442.44 1.000         NA      NA     0.248
-   ZNIG  8 -196.56 409.11 448.72 1.082         NA      NA     1.573
-  ZGHST  8 -197.20 410.41 450.01 5.209         NA      NA     2.866
+    ALD  8 -143.13 302.25 341.86 1.000         NA      NA     0.000
+    ZVG  9 -142.25 302.51 347.06 1.420      1.745   0.187     0.255
+   ZNIG  9 -142.54 303.08 347.63 1.064         NA      NA     0.826
+  ZGHST  9 -143.70 305.41 349.96 5.162         NA      NA     3.156
 ```
 
 Differences of one or two units in AIC are not decisive: the log-likelihood is itself computed by simulation. Plotting the object shows the residual envelopes side by side:
@@ -535,13 +538,13 @@ anova(cov_cmp$fits$pdDiag, cov_cmp$fits$pdSymm)
 Z-GH Quantile LMM - Covariance Structure Comparison (p = 0.50)
 --------------------------------------------------------------
   Structure df  logLik    AIC    BIC    nu delta_BIC
- pdCompSymm  7 -196.30 406.60 441.25 1.420     0.000
-    pdIdent  6 -201.37 414.75 444.45 1.420     3.197
-     pdSymm  8 -195.88 407.76 447.37 1.433     6.112
-     pdDiag  7 -200.98 415.95 450.61 1.368     9.354
-       Model df  logLik    AIC    BIC    LRT df_diff   p_value
-1 ZVG/pdDiag  7 -200.98 415.95 450.61     NA      NA        NA
-2 ZVG/pdSymm  8 -195.88 407.76 447.37 10.193       1 0.0014099
+     pdSymm  9 -142.00 302.00 346.56 1.394     0.000
+     pdDiag  8 -148.15 312.30 351.91 1.500     5.344
+ pdCompSymm  8 -156.26 328.52 368.12 1.356    21.560
+    pdIdent  7 -160.66 335.31 369.97 1.407    23.404
+       Model df  logLik    AIC    BIC    LRT df_diff    p_value
+1 ZVG/pdDiag  8 -148.15 312.30 351.91     NA      NA         NA
+2 ZVG/pdSymm  9 -142.00 302.01 346.56 12.295       1 0.00045415
 ```
 
 ## Diagnostics
@@ -593,10 +596,10 @@ head(infl, 4)
 <!-- output -->
 ```text
            id avg_weight mahalanobis       flag ranef_b1 ranef_b2 ranef_b3
-1990P4 1990P4     113.91     2.77165 Low weight   1.7402  0.37435  0.87584
-1988P4 1988P4     115.25     0.74493 Low weight   3.1593  2.91268  0.83590
-1990P3 1990P3     118.75     2.60312 Low weight  -1.6989 -4.84038 -0.52104
-1988P8 1988P8     122.03     2.35483    Regular   2.9167  3.28192  1.32498
+1990P4 1990P4     79.313     2.75988 Low weight   1.8939  0.55478  0.91674
+1988P4 1988P4     80.249     0.60001 Low weight   2.7702  2.47246  0.75337
+1990P6 1990P6     84.082     1.11252 Low weight  -3.1250 -2.88053 -0.30843
+1990P3 1990P3     84.269     2.76149    Regular  -1.8459 -5.26928 -0.64350
 ```
 
 <!-- fig: soy_influence 6.5 4.6 -->

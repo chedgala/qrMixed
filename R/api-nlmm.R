@@ -270,7 +270,8 @@ qr_nlmm.default <- function(y, x, groups, initial, exprNL, q = NULL,
                  if (nc > 0L) as.double(cov_ord) else numeric(0L),
                  as.integer(nc), bc$ops, bc$args, bc$consts)
   res0 <- y_ord - pred0
-  init_Psi <- diag(rep(0.05 * max(stats::var(res0), 1e-2), q), q)
+  init_Psi <- diag(.init_psi_nlmm(res0, x_ord, as.double(initial), cov_ord, nc,
+                                  q, jb_bc), q)
 
   if (length(p_vec) == 1L) {
     init_sig <- .default_init_sigma(res0, fm$name, p_vec[1L])
@@ -391,4 +392,25 @@ qr_nlmm.formula <- function(y, data, groups, initial, q = NULL, covar = NULL,
     if (!is.null(na_act)) attr(fit, "na.action") <- na_act
   }
   fit
+}
+
+# Starting variances of the random effects: the robust variance of the initial
+# residuals, on the scale of the response, divided by the mean squared derivative of
+# the model with respect to each random effect (at the initial values and b = 0).
+# Each effect alone could then explain the initial dispersion, and rescaling an
+# effect inside 'exprNL' does not change the fit. Values 10 times smaller can leave
+# the algorithm below the maximum; the sample variance can be inflated by outliers.
+.init_psi_nlmm <- function(res0, x, initial, covar, nc, q, jb_bc) {
+  v0 <- .robust_var(res0)
+  covar <- if (nc > 0L) as.double(covar) else numeric(0L)
+  slice <- function(v, starts, r) v[seq_len(starts[r + 1L] - starts[r]) + starts[r]]
+  d2 <- vapply(seq_len(q), function(r) {
+    d <- .Call(C_qrmixed_eval_bc, x, initial, rep(0.0, q), covar, as.integer(nc),
+               slice(jb_bc$ops, jb_bc$op_starts, r),
+               slice(jb_bc$args, jb_bc$op_starts, r),
+               slice(jb_bc$consts, jb_bc$const_starts, r))
+    mean(d^2)
+  }, numeric(1L))
+  d2[!is.finite(d2) | d2 <= 0] <- 1
+  v0 / d2
 }
