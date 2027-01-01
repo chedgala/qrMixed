@@ -37,6 +37,19 @@ test_that("LMM high-level diagnostics and S3 methods work end-to-end", {
   expect_equal(nrow(cmp$table), 2L)
   expect_true(is.finite(cmp$table$LRT_vs_ALD[cmp$table$Family == "ZVG"]))
 
+  # Panels of the envelope plot: one row for two models, 2 x 2 for four
+  if (requireNamespace("ggplot2", quietly = TRUE)) {
+    cmp4 <- cmp
+    cmp4$fits <- stats::setNames(cmp$fits[c(1L, 2L, 1L, 2L)], c("a", "b", "c", "d"))
+    shape <- function(...) {
+      lay <- ggplot2::ggplot_build(plot(..., B = 20L, engine = "ggplot2"))$layout$layout
+      c(max(lay$ROW), max(lay$COL))
+    }
+    expect_equal(shape(cmp), c(1L, 2L))
+    expect_equal(shape(cmp4), c(2L, 2L))
+    expect_equal(shape(cmp4, ncol = 4L), c(1L, 4L))
+  }
+
   fit <- cmp$fits$zvg
   ci <- confint(fit)
   expect_equal(dim(ci), c(2L, 2L))

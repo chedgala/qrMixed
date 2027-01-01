@@ -8,7 +8,7 @@ utils::globalVariables(c("theoretical", "lower", "upper", "median", "observed",
                           "x", "pred", "ribbon_lo", "ribbon_hi", "iter",
                           "estimate", "rank_idx", "sig_flag", "effect",
                           "lag", "bound_lo", "bound_hi", "theo", "emp",
-                          "ref_line", "lw_type", "bin_x", "q_lab", "facet_var"))
+                          "ref_line", "bin_x", "q_lab", "facet_var"))
 
 #' Built-in Nonlinear Mixed-Effects Model Templates
 #'
@@ -210,9 +210,14 @@ print.qrMixed_compare <- function(x, digits = 3L, ...) {
 
 #' @export
 plot.qrMixed_compare <- function(x, B = 100L, level = 0.95,
-                                 engine = c("auto", "base", "ggplot2"), ...) {
+                                 engine = c("auto", "base", "ggplot2"),
+                                 ncol = NULL, ...) {
   engine <- .resolve_plot_engine(engine)
   nms <- names(x$fits)
+  k <- length(nms)
+  # One row for up to three models, two rows otherwise
+  if (is.null(ncol)) ncol <- if (k <= 3L) k else ceiling(k / 2)
+  ncol <- as.integer(ncol)
   envs <- do.call(rbind, lapply(nms, function(nm) {
     e <- envelope.qrMixed(x$fits[[nm]], B = B, level = level)
     e$Model <- if (x$kind == "family") toupper(nm) else nm
@@ -229,7 +234,7 @@ plot.qrMixed_compare <- function(x, B = 100L, level = 0.95,
                          linetype = "dashed", linewidth = 0.45) +
       ggplot2::geom_point(ggplot2::aes(y = observed), size = 0.9,
                           alpha = 0.8, colour = "grey15") +
-      ggplot2::facet_wrap(~ Model, nrow = 1L) +
+      ggplot2::facet_wrap(~ Model, ncol = ncol) +
       ggplot2::labs(x = "Theoretical normal quantiles",
                     y = "Randomized quantile residuals",
                     title = sprintf("Simulated envelopes (p = %.2f)", x$p)) +
@@ -238,8 +243,8 @@ plot.qrMixed_compare <- function(x, B = 100L, level = 0.95,
     return(invisible(p))
   }
 
-  k <- length(nms)
-  op <- graphics::par(mfrow = c(1L, k), mar = c(4.0, 3.8, 2.6, 0.8))
+  op <- graphics::par(mfrow = c(ceiling(k / ncol), ncol),
+                      mar = c(4.0, 3.8, 2.6, 0.8))
   on.exit(graphics::par(op), add = TRUE)
   for (nm in levels(envs$Model)) {
     sub <- envs[envs$Model == nm, , drop = FALSE]
@@ -706,20 +711,9 @@ plot.qrMixed_subjects <- function(x, ncol = NULL, ribbon = TRUE,
     ncol <- if (ns <= 3L) ns else if (ns <= 6L) 3L else 4L
   }
   p_lvls <- levels(x$curves$p_lab)
-  pal <- if (length(p_lvls) == 3L) {
-    c("#1B4F72", "#E67E22", "#C0392B")
-  } else {
-    grDevices::palette.colors(length(p_lvls), palette = "Okabe-Ito")
-  }
-  names(pal) <- p_lvls
-
-  is_med <- if (length(x$p) == 1L) {
-    rep(TRUE, nrow(x$curves))
-  } else {
-    abs(x$curves$p - 0.50) < 1e-4
-  }
+  # The observed data are black here, so the median is orange
+  sty <- .quantile_style(sort(unique(x$p)), median = "#E67E22")
   crv_df <- x$curves
-  crv_df$lw_type <- ifelse(is_med, "median", "outer")
 
   if (engine == "ggplot2") {
     g <- ggplot2::ggplot()
@@ -736,28 +730,19 @@ plot.qrMixed_subjects <- function(x, ncol = NULL, ribbon = TRUE,
         fill = "#1B4F72", alpha = 0.06
       )
     }
-    crv_out <- crv_df[crv_df$lw_type == "outer", , drop = FALSE]
-    crv_med <- crv_df[crv_df$lw_type == "median", , drop = FALSE]
-    if (nrow(crv_out) > 0L) {
-      g <- g + ggplot2::geom_line(data = crv_out,
-                                  ggplot2::aes(x = x, y = pred, colour = p_lab),
-                                  linewidth = 0.48)
-    }
-    if (nrow(crv_med) > 0L) {
-      g <- g + ggplot2::geom_line(data = crv_med,
-                                  ggplot2::aes(x = x, y = pred, colour = p_lab),
-                                  linewidth = 0.85)
-    }
     g <- g +
+      ggplot2::geom_line(data = crv_df,
+                         ggplot2::aes(x = x, y = pred, colour = p_lab,
+                                      linewidth = p_lab, linetype = p_lab)) +
       ggplot2::geom_line(data = x$observed, ggplot2::aes(x = x, y = y),
-                         colour = "#111111", linewidth = 0.68) +
+                         colour = "#111111", linewidth = 0.78) +
       ggplot2::geom_point(data = x$observed, ggplot2::aes(x = x, y = y),
                           colour = "#111111", size = 1.65) +
       ggplot2::facet_wrap(~ id, ncol = as.integer(ncol), scales = "free_y") +
-      ggplot2::scale_colour_manual(values = pal) +
+      .quantile_scales(sty) +
       ggplot2::labs(x = x$x_lab, y = "Response") +
       .theme_qrmixed_gg(9.5) +
-      ggplot2::guides(colour = ggplot2::guide_legend(nrow = 1L))
+      ggplot2::theme(legend.key.width = ggplot2::unit(2.2, "lines"))
     print(g)
     return(invisible(g))
   }
@@ -780,8 +765,9 @@ plot.qrMixed_subjects <- function(x, ncol = NULL, ribbon = TRUE,
     }
     for (pl in p_lvls) {
       sv <- cv[cv$p_lab == pl, , drop = FALSE]
-      lwd_v <- if (any(sv$lw_type == "median")) 2.0 else 1.05
-      graphics::lines(sv$x, sv$pred, col = pal[pl], lwd = lwd_v)
+      j <- match(pl, p_lvls)
+      graphics::lines(sv$x, sv$pred, col = sty$colour[j], lwd = sty$lwd[j],
+                      lty = sty$linetype[j])
     }
     graphics::lines(ob$x, ob$y, col = "#111111", lwd = 1.5)
     graphics::points(ob$x, ob$y, pch = 19, cex = 0.85, col = "#111111")
@@ -1211,8 +1197,7 @@ plot_profiles <- function(data, y, x = NULL, groups = NULL, facet = NULL,
   if (!is.null(df_q)) {
     df_q$q_lab <- factor(df_q$q_lab, levels = sprintf("p = %.2f", sort(probs)))
   }
-  pal <- grDevices::palette.colors(length(probs), palette = "Okabe-Ito")
-  names(pal) <- sprintf("p = %.2f", sort(probs))
+  sty <- .quantile_style(sort(probs))
 
   if (engine == "ggplot2") {
     g <- ggplot2::ggplot(df, ggplot2::aes(x = x, y = y)) +
@@ -1232,13 +1217,15 @@ plot_profiles <- function(data, y, x = NULL, groups = NULL, facet = NULL,
     }
     if (!is.null(df_q)) {
       g <- g + ggplot2::geom_line(
-        data = df_q, ggplot2::aes(x = bin_x, y = value, colour = q_lab),
-        linewidth = 0.85
-      ) + ggplot2::scale_colour_manual(values = pal)
+        data = df_q, ggplot2::aes(x = bin_x, y = value, colour = q_lab,
+                                  linewidth = q_lab, linetype = q_lab)
+      ) + .quantile_scales(sty)
     }
     if (!is.null(facet)) g <- g + ggplot2::facet_wrap(~ facet_var)
-    g <- g + ggplot2::labs(x = x_col, y = y_col, colour = NULL) +
-      .theme_qrmixed_gg()
+    g <- g + ggplot2::labs(x = x_col, y = y_col, colour = NULL,
+                           linewidth = NULL, linetype = NULL) +
+      .theme_qrmixed_gg() +
+      ggplot2::theme(legend.key.width = ggplot2::unit(2.2, "lines"))
     print(g)
     return(invisible(g))
   }
@@ -1268,11 +1255,13 @@ plot_profiles <- function(data, y, x = NULL, groups = NULL, facet = NULL,
         sl <- sq[sq$q_lab == ql, , drop = FALSE]
         if (nrow(sl) > 0L) {
           sl <- sl[order(sl$bin_x), , drop = FALSE]
-          graphics::lines(sl$bin_x, sl$value, col = pal[ql], lwd = 2.0)
+          j <- match(ql, levels(df_q$q_lab))
+          graphics::lines(sl$bin_x, sl$value, col = sty$colour[j],
+                          lwd = sty$lwd[j], lty = sty$linetype[j])
         }
       }
-      graphics::legend("topleft", legend = levels(df_q$q_lab), col = pal,
-                       lwd = 2.0, bty = "n", cex = 0.8)
+      graphics::legend("topleft", legend = levels(df_q$q_lab), col = sty$colour,
+                       lwd = sty$lwd, lty = sty$linetype, bty = "n", cex = 0.8)
     }
   }
   invisible(df)
@@ -1508,5 +1497,33 @@ confint.boot.qrMixed <- function(object, parm, level = object$level,
   out <- cbind(lo, hi)
   rownames(out) <- nms[idx]
   colnames(out) <- pct
+  out
+}
+
+# Line style of a set of sorted quantile levels. The median is solid and thick,
+# the other levels are thin and dashed: blue below the median and red above it,
+# darker for the levels farther from it. A single level is drawn as the median.
+.quantile_style <- function(p, median = "#000000") {
+  main <- abs(p - 0.5) < 1e-8 | length(p) == 1L
+  list(colour = .quantile_colors(p, median),
+       linewidth = ifelse(main, 0.85, 0.32),
+       linetype = ifelse(main, "solid", "dashed"),
+       lwd = ifelse(main, 2.0, 0.8))
+}
+
+.quantile_scales <- function(style) {
+  list(ggplot2::scale_colour_manual(values = style$colour),
+       ggplot2::scale_linewidth_manual(values = style$linewidth),
+       ggplot2::scale_linetype_manual(values = style$linetype))
+}
+
+.quantile_colors <- function(p, median = "#000000") {
+  out <- rep(median, length(p))
+  lo <- which(p < 0.5 - 1e-8)
+  hi <- which(p > 0.5 + 1e-8)
+  lo <- lo[order(p[lo])]
+  hi <- hi[order(-p[hi])]
+  out[lo] <- grDevices::colorRampPalette(c("#1B4F72", "#85B5D6"))(length(lo))
+  out[hi] <- grDevices::colorRampPalette(c("#C0392B", "#EBA79F"))(length(hi))
   out
 }

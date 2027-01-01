@@ -163,7 +163,9 @@ boot_qrMixed(object, B = 100L, type = c("parametric", "cluster"),
   \item{verbose}{Logical; show a text progress bar during \code{boot_qrMixed}?}
 }
 \value{
-Comparison helpers return objects of class \code{"qrMixed_compare"};
+Comparison helpers return objects of class \code{"qrMixed_compare"}, whose
+\code{plot} method draws the residual envelope of each fit, in one row for up to
+three fits and in two rows otherwise (use its argument \code{ncol} to change it);
 \code{influence_subjects} and \code{marginal_quantiles} return data frames;
 \code{check_crossing} returns a list summarizing violations;
 \code{boot_qrMixed} returns an object of class \code{"boot.qrMixed"}, where

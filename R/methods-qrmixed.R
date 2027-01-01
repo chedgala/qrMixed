@@ -1328,25 +1328,31 @@ plot.qrMixed_list <- function(x, type = c("profiles", "curves", "subjects", "aic
                  value = predict(x[[i]], level = "population")[ord])
     }))
     df_c$p_lab <- factor(df_c$p_lab, levels = sprintf("p = %.2f", sort(p_vec)))
+    sty <- .quantile_style(sort(p_vec))
     if (engine == "ggplot2") {
       g <- ggplot2::ggplot() +
         ggplot2::geom_line(data = df_obs, ggplot2::aes(x = Time, y = y, group = grp),
                            colour = "grey80", linewidth = 0.35) +
-        ggplot2::geom_line(data = df_c, ggplot2::aes(x = Time, y = value, colour = p_lab),
-                           linewidth = 0.88) +
-        ggplot2::labs(x = "x", y = "y", colour = NULL) +
-        .theme_qrmixed_gg()
+        ggplot2::geom_line(data = df_c,
+                           ggplot2::aes(x = Time, y = value, colour = p_lab,
+                                        linewidth = p_lab, linetype = p_lab)) +
+        .quantile_scales(sty) +
+        ggplot2::labs(x = "x", y = "y", colour = NULL, linewidth = NULL,
+                      linetype = NULL) +
+        .theme_qrmixed_gg() +
+        ggplot2::theme(legend.key.width = ggplot2::unit(2.2, "lines"))
       print(g)
       return(invisible(g))
     }
     graphics::plot(df_obs$Time, df_obs$y, pch = 19, cex = 0.55, col = "grey75",
                    xlab = "x", ylab = "y")
-    cols <- grDevices::palette.colors(length(levels(df_c$p_lab)), palette = "Okabe-Ito")
     for (j in seq_along(levels(df_c$p_lab))) {
       sub <- df_c[df_c$p_lab == levels(df_c$p_lab)[j], , drop = FALSE]
-      graphics::lines(sub$Time, sub$value, col = cols[j], lwd = 2.0)
+      graphics::lines(sub$Time, sub$value, col = sty$colour[j], lwd = sty$lwd[j],
+                      lty = sty$linetype[j])
     }
-    graphics::legend("topleft", legend = levels(df_c$p_lab), col = cols, lwd = 2.0, bty = "n")
+    graphics::legend("topleft", legend = levels(df_c$p_lab), col = sty$colour,
+                     lwd = sty$lwd, lty = sty$linetype, bty = "n")
     return(invisible(df_c))
   }
 

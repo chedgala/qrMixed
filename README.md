@@ -98,7 +98,7 @@ Random effects (first 6 subjects):
 ... (194 more subjects; use ranef() for all)
 
 logLik = -142.00 | AIC = 302.01 | BIC = 346.56 | npar = 9
-Iterations = 770 / 2000 | Accept = 1.000 | Time = 12.94s
+Iterations = 770 / 2000 | Accept = 1.000 | Time = 9.81s
 Convergence: TRUE (max rel. change = 5.29e-05 < tol = 1.0e-04)
 ```
 
@@ -452,7 +452,7 @@ Random effects (first 6 subjects):
 ... (42 more subjects; use ranef() for all)
 
 logLik = -533.27 | AIC = 1090.53 | BIC = 1138.78 | npar = 12
-Iterations = 858 / 2000 | Accept = 0.904 | Time = 15.81s
+Iterations = 858 / 2000 | Accept = 0.904 | Time = 13.22s
 Convergence: TRUE (max rel. change = 1.59e-04 < tol = 2.0e-04)
 ```
 

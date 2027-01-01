@@ -8,14 +8,14 @@ computational core is written in C99 and uses no external libraries.
 ## Test environments
 
 * Local: Windows 11 x86_64, R 4.5.0 (Rtools45)
-* Win-Builder: Windows Server 2022 x64, R-devel (2026-12-27 r91164 ucrt),
-  checked 2027-01-01 09:07 UTC
+* Win-Builder: R-devel, awaiting result (resubmitted after the last change; to be
+  added)
 
 ## R CMD check results
 
-Win-Builder R-devel:
+Win-Builder R-devel: awaiting result. The previous build gave
 
-0 errors | 0 warnings | 1 note
+1 note
 
 * checking CRAN incoming feasibility ... NOTE
 
@@ -29,11 +29,16 @@ Win-Builder R-devel:
 
 Local `R CMD check --as-cran`, including the PDF manual and the vignette:
 
-0 errors | 0 warnings | 3 notes
+0 errors | 0 warnings | 4 notes
 
 * checking CRAN incoming feasibility ... NOTE
 
   New submission.
+
+* checking top-level files ... NOTE
+
+  'README.md' and 'NEWS.md' were not checked because 'pandoc' is not installed
+  on the local machine.
 
 * checking sizes of PDF files under 'inst/doc' ... NOTE
 
@@ -44,13 +49,13 @@ Local `R CMD check --as-cran`, including the PDF manual and the vignette:
   Math rendering was not checked because package 'V8' is not installed on the
   local machine.
 
-The last two notes come from the local setup, not from the package. They do not
+The last three notes come from the local setup, not from the package. They do not
 appear on Win-Builder.
 
 ## Tests
 
-467 expectations passed under `--as-cran`, with no failures or warnings. Four
-longer tests are skipped on CRAN with `skip_on_cran()`; the full suite (487
+477 expectations passed under `--as-cran`, with no failures or warnings. Four
+longer tests are skipped on CRAN with `skip_on_cran()`; the full suite (497
 expectations) passes when run locally.
 
 ## Downstream dependencies
