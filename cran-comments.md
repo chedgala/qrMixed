@@ -8,14 +8,14 @@ computational core is written in C99 and uses no external libraries.
 ## Test environments
 
 * Local: Windows 11 x86_64, R 4.5.0 (Rtools45)
-* Win-Builder: R-devel, awaiting result (resubmitted after the last change; to be
-  added)
+* Win-Builder: Windows Server 2022 x64, R-devel (2026-12-27 r91164 ucrt),
+  checked 2027-01-01 09:07 UTC
 
 ## R CMD check results
 
-Win-Builder R-devel: awaiting result. The previous build gave
+Win-Builder R-devel:
 
-1 note
+0 errors | 0 warnings | 1 note
 
 * checking CRAN incoming feasibility ... NOTE
 
