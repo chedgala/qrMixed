@@ -8,14 +8,14 @@ computational core is written in C99 and uses no external libraries.
 ## Test environments
 
 * Local: Windows 11 x86_64, R 4.5.0 (Rtools45)
-* Win-Builder: Windows Server 2022 x64, R-devel (2026-12-27 r91164 ucrt),
-  checked 2027-01-01 04:13 UTC
+* Win-Builder: R-devel, awaiting result (resubmitted after the last change; to be
+  added)
 
 ## R CMD check results
 
-Win-Builder R-devel:
+Win-Builder R-devel: awaiting result. The previous build gave
 
-0 errors | 0 warnings | 1 note
+1 note
 
 * checking CRAN incoming feasibility ... NOTE
 
@@ -49,8 +49,8 @@ appear on Win-Builder.
 
 ## Tests
 
-461 expectations passed under `--as-cran`, with no failures or warnings. Four
-longer tests are skipped on CRAN with `skip_on_cran()`; the full suite (481
+467 expectations passed under `--as-cran`, with no failures or warnings. Four
+longer tests are skipped on CRAN with `skip_on_cran()`; the full suite (487
 expectations) passes when run locally.
 
 ## Downstream dependencies

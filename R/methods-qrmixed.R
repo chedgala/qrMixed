@@ -1354,7 +1354,13 @@ plot.qrMixed_list <- function(x, type = c("profiles", "curves", "subjects", "aic
   cf <- coef.qrMixed_list(x)
   se <- do.call(rbind, lapply(x, function(f) f$se.beta))
   k <- ncol(cf)
+  lim <- .profile_limits(cf, se)
   if (engine == "ggplot2") {
+    df_lim <- data.frame(
+      p = p_vec[1L],
+      param = factor(rep(colnames(cf), each = 2L), levels = colnames(cf)),
+      est = as.vector(lim)
+    )
     df_p <- do.call(rbind, lapply(seq_len(k), function(j) {
       data.frame(
         p = p_vec,
@@ -1367,6 +1373,7 @@ plot.qrMixed_list <- function(x, type = c("profiles", "curves", "subjects", "aic
     }))
     df_p$param <- factor(df_p$param, levels = colnames(cf))
     g <- ggplot2::ggplot(df_p, ggplot2::aes(x = p, y = est)) +
+      ggplot2::geom_blank(data = df_lim) +
       ggplot2::geom_ribbon(ggplot2::aes(ymin = lo, ymax = hi), fill = "#1F77B4", alpha = 0.18) +
       ggplot2::geom_line(colour = "#1F77B4", linewidth = 0.85) +
       ggplot2::geom_point(colour = "#1F77B4", size = 1.9) +
@@ -1383,10 +1390,32 @@ plot.qrMixed_list <- function(x, type = c("profiles", "curves", "subjects", "aic
   for (j in seq_len(k)) {
     lo <- cf[, j] - 1.959964 * se[, j]
     hi <- cf[, j] + 1.959964 * se[, j]
-    graphics::plot(p_vec, cf[, j], type = "b", pch = 19, ylim = range(c(lo, hi)),
+    graphics::plot(p_vec, cf[, j], type = "b", pch = 19, ylim = lim[, j],
                    xlab = "Quantile p", ylab = colnames(cf)[j], main = colnames(cf)[j])
     graphics::polygon(c(p_vec, rev(p_vec)), c(lo, rev(hi)), col = "#1F77B428", border = NA)
     graphics::lines(p_vec, cf[, j], type = "b", pch = 19)
   }
   invisible(x)
+}
+
+# Vertical limits (2 x k) of the coefficient profiles. Every panel spans the same
+# number of average band widths, so the confidence bands have the same height in
+# all of them and a flat profile does not fill its panel. The common share of the
+# panel is set by the coefficient that changes most with p, and is at least 0.2.
+.profile_limits <- function(cf, se, z = 1.959964) {
+  lim <- vapply(seq_len(ncol(cf)), function(j) {
+    v <- c(cf[, j] - z * se[, j], cf[, j] + z * se[, j], cf[, j])
+    range(v[is.finite(v)])
+  }, numeric(2L))
+  width <- vapply(seq_len(ncol(cf)), function(j) {
+    mean(2.0 * z * se[is.finite(se[, j]), j])
+  }, numeric(1L))
+  span <- lim[2L, ] - lim[1L, ]
+  ok <- is.finite(width) & width > 0.0 & span > 0.0
+  if (!any(ok)) return(lim)
+  share <- max(min(width[ok] / span[ok]), 0.2)
+  new_span <- span
+  new_span[ok] <- pmax(span[ok], width[ok] / share)
+  mid <- colMeans(lim)
+  rbind(mid - new_span / 2.0, mid + new_span / 2.0)
 }

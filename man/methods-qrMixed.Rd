@@ -77,7 +77,9 @@ fixef(object, ...)
     \code{"random"}), or plot type (\code{"convergence"}, \code{"weights"},
     \code{"envelope"}, \code{"residuals"}, \code{"qq_ranef"}, \code{"ranef"},
     or \code{"curves"} for \code{qrMixed}; \code{"profiles"}, \code{"curves"},
-    \code{"subjects"}, or \code{"aic"} for \code{qrMixed_list}).}
+    \code{"subjects"}, or \code{"aic"} for \code{qrMixed_list}). In the
+    \code{"profiles"} plot, every coefficient has its own vertical scale, chosen
+    so that the average height of the confidence bands is the same in all panels.}
   \item{nsim}{Positive integer number of simulated response vectors to return.}
   \item{seed}{Optional random seed for \code{simulate}; restores the global
     RNG state on exit following \code{stats::simulate.lm}.}
